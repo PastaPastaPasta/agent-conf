@@ -1,6 +1,6 @@
 ---
 name: file-pr
-description: File a concise PR that leads with the problem, routed to the right repo, remote, and base branch (dashpay forks, dashpay/platform same-repo, yappr staging). Use when asked to file, open, create, or push a PR.
+description: File a concise PR that leads with the problem, routed to the right repo, remote, and base branch (dashpay forks, dashpay/platform same-repo, yappr master). Use when asked to file, open, create, or push a PR.
 ---
 
 # File PR
@@ -25,7 +25,7 @@ assume. Then:
 | `dashpay/bls-signatures` | the `PastaPastaPasta/bls-signatures` fork, never `dashpay/bls-signatures` unless pasta explicitly says so | `--repo dashpay/bls-signatures --head PastaPastaPasta:<branch>` | upstream default |
 | `dashpay/platform` | the remote whose URL is `github.com/dashpay/platform`, never a fork | `--repo dashpay/platform --head <branch>` | current `v*-dev` |
 | all other `dashpay/*` (`dash-wallet`, `base-sdk`, `rust-dashcore`, etc.) | the remote whose URL is `github.com/dashpay/<repo>`, in-repo (never a fork — fork PRs fail or skip CI on several repos; exception: `dashpay/guix.sigs` uses the fork per `dash-guix-release`) | `--repo dashpay/<repo> --head <branch>` | repo's working branch (e.g. `develop`, `main`, or target feature branch) |
-| yappr | `origin` | `--base staging` | `staging`, never `master` |
+| yappr | `origin` | `--base master` | `master` (the only integration branch since 2026-11-30; `staging` is frozen) |
 | anything else | `origin` | defaults | the repo's working branch |
 
 If you cannot tell which upstream a fork belongs to, ask before filing.

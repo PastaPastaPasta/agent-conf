@@ -28,7 +28,8 @@ If they did, everything below applies.
   (stop with the PR ready, never merge, never enable auto-merge) unless the
   user's request names that repo and says to merge there.
 - Never merge into a production branch the repo keeps apart from its working
-  branch (yappr `master`); the PR targets the working branch (`staging`).
+  branch; the PR targets the working branch. (yappr has none: `master` is
+  its only integration branch.)
 
 ## Testing
 
@@ -53,7 +54,7 @@ This permission covers testing only. It does not cover the items under
 
 1. **Finish the change.** The smallest change that meets the goal. Fix the
    case that happened, not every case that could. Branch first if you are on
-   the base branch. Use the repo's real working branch as the base (`staging`
+   the base branch. Use the repo's real working branch as the base (`master`
    for yappr, the current `v*-dev` for Platform, `develop` for Dash Core), not
    just GitHub's default.
 2. **Prove it.** Proof for every change in the diff. See "Proof".
