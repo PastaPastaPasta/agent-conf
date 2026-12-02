@@ -13,13 +13,12 @@ Hard rules are non-negotiable defects; the remaining sections are default craft 
    - Open secondary panels and autocomplete suggestions in modals, sheets, or floating popovers — never inline blocks pushing content down.
    - Reserve footprints up front for show/hide reveals and pending breakdowns; keep outer columns fixed and visited tabs cached (`scrollbar-gutter: stable`, viewport-tall skeletons); pin actions above late-loading sections; stream lists append-only at the bottom (never re-sort visible rows while loading).
    - Reserve toast slot height beside persistent alerts so toasts don't nudge Dismiss; restore focus without scroll jumps (`scroll-margin-block-end` on items, not `scroll-padding` on containers with sticky trays).
-2. **No AI-purple / violet palettes.** Default to blue, cyan, amber, and neutral slate unless an established brand requires another hue.
-3. **System Light + Dark parity everywhere** (apps, sites, builders, embeds, editors), with manual override where helpful and zero dark-inside-light bleed or hardcoded black/white tokens.
-4. **Zero horizontal overflow or clipping** at mobile (`390 px`, no pinch-zoom-out), narrow desktop (`768–1100 px`, min window), and wide (`1440 px`); use `min-width: 0` and clean grid stacking.
-5. **No "agent-isms."** Never expose protocol internals (`credits`, hex bitmasks, contract IDs, `DAPI`, `[object Object]`, `"in the last 100"`), em-dash marketing prose, or verbose edge-case caveats.
-6. **Never silently lose user input.** Block navigation away from dirty forms until saved; never navigate users off-page mid-draft to fix a prerequisite.
-7. **Always QR, always button.** Never hide deep-link buttons on desktop or QR codes on mobile by User-Agent/viewport.
-8. **No visual regressions vs. live.** Verify with sharp (`≥2x`) light + dark, desktop + mobile screenshots (`capture-visual-evidence`), compared side-by-side against live.
+2. **System Light + Dark parity everywhere** (apps, sites, builders, embeds, editors), with manual override where helpful and zero dark-inside-light bleed or hardcoded black/white tokens.
+3. **Zero horizontal overflow or clipping** at mobile (`390 px`, no pinch-zoom-out), narrow desktop (`768–1100 px`, min window), and wide (`1440 px`); use `min-width: 0` and clean grid stacking.
+4. **No "agent-isms."** Never expose protocol internals (`credits`, hex bitmasks, contract IDs, `DAPI`, `[object Object]`, `"in the last 100"`), em-dash marketing prose, or verbose edge-case caveats.
+5. **Never silently lose user input.** Block navigation away from dirty forms until saved; never navigate users off-page mid-draft to fix a prerequisite.
+6. **Always QR, always button.** Never hide deep-link buttons on desktop or QR codes on mobile by User-Agent/viewport.
+7. **No visual regressions vs. live.** Verify with sharp (`≥2x`) light + dark, desktop + mobile screenshots (`capture-visual-evidence`), compared side-by-side against live.
 
 ## Hierarchy, Color & Layout
 - **Radical simplicity & 8/10 restraint:** Lead with one verdict or primary CTA (filled primary, optional outlined secondary, collapsed `Other ways` / `Advanced` for keys, phrases, CLI fallbacks, proofs, and footnotes — never equal-weight card walls). Prefer verdict chips + progress/stacked/pie/log charts over prose walls. Benchmark consumer UIs against category leaders; leave ~8/10 surfaces alone; share structural tokens without forcing generic shells or icons that hurt craft.
