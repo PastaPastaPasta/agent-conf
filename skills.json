@@ -38,5 +38,6 @@
  "run-ios-simulator": {},
  "security-report-investigator": {},
  "sol-loop": {},
- "takeover": {}
+ "takeover": {},
+ "ui-design": {}
 }
