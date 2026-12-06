@@ -42,8 +42,38 @@ Local fleet reference (always trust live metrics over this table):
 | Target | Use it for | Do NOT use it for |
 | --- | --- | --- |
 | **Local host** | Routine edits, fast incremental compiles, targeted tests/linters, macOS/Xcode/iOS Simulator, local GPU work — whenever headroom is healthy. | Heavy jobs when the host is already bottlenecked; reproducible wall-clock/disk benchmarks on noisy shared boxes. |
-| **Boat.dev** (`boat` CLI) | **Default for short-lived burst/overflow Linux compute where exact wall-clock timing doesn't matter:** fuzzing, sanitizer/soak sweeps, large parallel builds/test suites, Docker/Playwright e2e, isolated untrusted VMs. Fast boot, cheap (`$0.018–$0.072/h`), auto-expiring `--ttl`. | Reproducible wall-clock or disk benchmarks (timing is noisy); **never use `xlarge`** (jobs needing >8 vCPU or >16 GB RAM belong on a local host with headroom or a DigitalOcean droplet); macOS/iOS; long-lived servers. |
-| **DigitalOcean droplet** (`doctl`) | **1. Reproducible benchmarks** (short-lived dedicated-CPU Premium NVMe droplets).<br>**2. Heavy Linux jobs exceeding Boat's `large` (8 vCPU / 16 GB) ceiling** (e.g. 16 vCPU / 32 GB builds or test runs).<br>**3. Always-on / public services** (only with explicit user approval). | Routine burst builds/fuzzers that fit on Boat.dev (droplets boot slower, cost more, and need manual SSH-key and teardown hygiene). |
+| **Local fleet (`fbox` CLI)** | **Default for ALL overflow/burst compute (Linux, Windows, macOS):** routes automatically to the fastest local host with headroom (`strix` → `mac-studio` → `r730` → `ripper` WoL), shares host RAM FCFS with CI, allows local `xlarge` (16 vCPU / 32 GB) for free, and **falls back to `boat.dev` (capped at `large`) automatically** only when every compatible local host is saturated. | Reproducible wall-clock/disk benchmarks (use a dedicated-CPU DO droplet). |
+| **Boat.dev (`boat` CLI direct)** | Automatic overflow behind `fbox` (or explicit `--cloud` when you specifically need off-LAN cloud isolation). Fast boot, cheap (`$0.018–$0.072/h`), auto-expiring `--ttl`. | **Never use `xlarge`** (`$0.20/h`, banned — `fbox` automatically caps Boat.dev fallback at `large`); never use `boat` directly before checking `fbox status` / trying `fbox`; macOS/Windows; reproducible benchmarks. |
+| **DigitalOcean droplet** (`doctl`) | **1. Reproducible benchmarks** (short-lived dedicated-CPU Premium NVMe droplets).<br>**2. Heavy Linux jobs exceeding local headroom and Boat's `large` (8 vCPU / 16 GB) ceiling.**<br>**3. Always-on / public services** (only with explicit user approval). | Routine burst builds/fuzzers that fit on `fbox` or Boat.dev. |
+
+---
+
+## 2.5. Local fleet workflow (`fbox` CLI — try this BEFORE `boat.dev`)
+
+`fbox` lives at `~/.local/bin/fbox` (configured via `~/.config/fbox/config.toml` → `https://cliproxy.tail6f9cb7.ts.net/fbox`). It uses effective-speed placement across `strix`, `mac-studio`, `r730` (Linux + on-demand Windows 11), and `ripper` (WoL), and automatically falls back to `boat.dev` (`large` max) only if every compatible local host is full.
+
+```bash
+# Check live fleet capacity, scores, and active CI/sandboxes
+fbox status
+
+# One-shot self-cleaning job (local fleet first, automatic boat.dev fallback)
+fbox run --type large --push . --timeout 1800 -- make -j8 check
+
+# Multi-step sandbox (local xlarge = 16c/32G is free; fallback auto-caps at boat large)
+SANDBOX_ID="$(fbox new --type xlarge --ttl 3600 --name "work-<task>" --json | jq -r '.id')"
+fbox scp ./repo "$SANDBOX_ID":/home/runner/work
+fbox exec "$SANDBOX_ID" --cwd /home/runner/work --timeout 600 -- cargo test
+fbox snapshot "$SANDBOX_ID" warm-base   # save CoW snapshot for warm --from reuse
+fbox delete "$SANDBOX_ID"
+
+# On-demand Windows 11 (R730 VM 251 @clean-base) or macOS / arm64 Linux (Mac Studio Tart)
+fbox new --os windows --type large --ttl 3600
+fbox new --os macos --type large --ttl 3600
+```
+
+- `fbox exec`, `fbox scp`, `fbox extend`, `fbox snapshot`, `fbox list --all`, and `fbox delete` transparently handle **both** local (`fbx_*`) and Boat.dev (`bx_*`) IDs.
+- Pass `--local-only` to fail instead of spilling to `boat.dev`, or `--cloud` to force `boat.dev` directly (still capped at `large`).
+- Always tear down sandboxes (`fbox delete <id>`) when finished so RAM/slots return immediately to CI and other agents.
 
 ---
 
