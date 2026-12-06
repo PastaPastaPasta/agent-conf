@@ -42,7 +42,7 @@ Local fleet reference (always trust live metrics over this table):
 | Target | Use it for | Do NOT use it for |
 | --- | --- | --- |
 | **Local host** | Routine edits, fast incremental compiles, targeted tests/linters, macOS/Xcode/iOS Simulator, local GPU work — whenever headroom is healthy. | Heavy jobs when the host is already bottlenecked; reproducible wall-clock/disk benchmarks on noisy shared boxes. |
-| **Boat.dev** (`boat` CLI) | **Default for short-lived burst/overflow Linux compute where exact wall-clock timing doesn't matter:** fuzzing, sanitizer/soak sweeps, large parallel builds/test suites, Docker/Playwright e2e, isolated untrusted VMs. Fast boot, cheap (`$0.018–$0.072/h`), auto-expiring `--ttl`. | Reproducible wall-clock or disk benchmarks (timing is noisy); jobs needing >8 vCPU or >16 GB RAM on the Standard plan; macOS/iOS; long-lived servers. |
+| **Boat.dev** (`boat` CLI) | **Default for short-lived burst/overflow Linux compute where exact wall-clock timing doesn't matter:** fuzzing, sanitizer/soak sweeps, large parallel builds/test suites, Docker/Playwright e2e, isolated untrusted VMs. Fast boot, cheap (`$0.018–$0.072/h`), auto-expiring `--ttl`. | Reproducible wall-clock or disk benchmarks (timing is noisy); **never use `xlarge`** (jobs needing >8 vCPU or >16 GB RAM belong on a local host with headroom or a DigitalOcean droplet); macOS/iOS; long-lived servers. |
 | **DigitalOcean droplet** (`doctl`) | **1. Reproducible benchmarks** (short-lived dedicated-CPU Premium NVMe droplets).<br>**2. Heavy Linux jobs exceeding Boat's `large` (8 vCPU / 16 GB) ceiling** (e.g. 16 vCPU / 32 GB builds or test runs).<br>**3. Always-on / public services** (only with explicit user approval). | Routine burst builds/fuzzers that fit on Boat.dev (droplets boot slower, cost more, and need manual SSH-key and teardown hygiene). |
 
 ---
@@ -70,11 +70,14 @@ Billed per second while running. A stopped sandbox stops compute billing but kee
 | `--type` | vCPU | RAM | Disk | Rate | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `small` | 2 | 4 GB | 51 GB | $0.018/h | Light isolation / repros |
-| `default` | 4 | 8 GB | 51 GB | $0.036/h | General builds / tests |
-| `large` | 8 | 16 GB | 111 GB | $0.072/h | **Max on Standard ($20/mo) plan**; heavy builds / fuzzing / Docker |
-| `xlarge` | 16 | 32 GB | 251 GB | $0.20/h | Requires $100+ plan (if unavailable, use a DO droplet) |
+| `default` | 4 | 8 GB | 51 GB | $0.036/h | General builds / tests / PR reviews / Playwright |
+| `large` | 8 | 16 GB | 111 GB | $0.072/h | **Maximum allowed size**; heavy C++/Rust builds / fuzzing / Docker |
+| `xlarge` | 16 | 32 GB | 251 GB | $0.20/h | **Never use (banned).** 2.78× the cost of `large`; use `large`, a local box with headroom, or a DO droplet instead |
 
-Pick the smallest size that completes the workload cleanly without thrashing. Always pass explicit sandbox IDs (`bx_...`); do not rely on the `current` alias.
+- **Never use `--type xlarge`.** Cap all Boat sandboxes at `--type large` (8 vCPU / 16 GB). Even though `boat limits --all` lists `xlarge` as available, never create or fork `xlarge` boxes — and when creating `--from <snapshot>`, always pass `--type large` (or smaller) explicitly so an older `xlarge` snapshot does not inherit `xlarge`.
+- Pick the smallest size that completes the workload cleanly without thrashing (`default` for Playwright/PR gates/light tests, `large` for heavy compiles/fuzzing).
+- Reuse a saved snapshot (`--from <name>`) rather than cold-rebuilding large C++/Rust trees across repeated runs or parallel lanes.
+- Always pass explicit sandbox IDs (`bx_...`); do not rely on the `current` alias.
 
 ### One-shot self-cleaning job (preferred when no artifacts are needed back)
 
