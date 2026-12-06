@@ -35,7 +35,7 @@ Local fleet reference (always trust live metrics over this table):
 | `laptop` | macOS arm64, 14 cores, 48 GB | Interactive workstation; macOS/iOS work |
 | `studio` | macOS arm64, 16 cores, 64 GB | Shared with CI runners, Xcode builds, and disk/CPU pressure |
 | `agentbox` | Ubuntu x86_64 VM, 48 vCPU, 200 GiB | Often runs at high load (50–190) from concurrent threads; `/tmp` is RAM-quotaed |
-| `strixbox` | Ubuntu x86_64 container, 28 Zen 5 CPUs | Shared RAM with GPU/host (`memory.max` cgroup cap, may drop during GPU runs); low CPU weight |
+| `strixbox` | Ubuntu x86_64 container, 32 Zen 5 threads | Shared RAM with GPU/host (`memory.max` cgroup cap, may drop during GPU runs); `cpu.weight=80` (yields to desktop/GPU/CI) |
 
 ## 2. Pick the right target
 
