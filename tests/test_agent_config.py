@@ -704,6 +704,7 @@ loader = importlib.machinery.SourceFileLoader("ac_mod", str(SRC / "bin/agent-con
 spec = importlib.util.spec_from_loader("ac_mod", loader)
 ac_mod = importlib.util.module_from_spec(spec)
 loader.exec_module(ac_mod)
+os.environ.update(GIT_CONFIG_GLOBAL=str(GITCFG), GIT_CONFIG_NOSYSTEM="1")  # a url.insteadOf in the real ~/.gitconfig would rewrite get-url
 for sample_origin, expected in (
     ("git@github.com:PastaPastaPasta/agent-conf.git", "git@github.com:PastaPastaPasta/agent-memory.git"),
     ("https://github.com/PastaPastaPasta/agent-conf.git", "https://github.com/PastaPastaPasta/agent-memory.git"),
