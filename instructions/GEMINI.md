@@ -10,6 +10,7 @@
 - Build and run relevant fast tests and linters locally for code, header, or build changes; follow the repo's `AGENTS.md` / `CLAUDE.md`.
 - For non-trivial changes, run `code-review-validator`; after significant new code, run `code-simplifier`. Code comments are discouraged.
 - Be mindful and respectful of local resource limits: before CPU-, memory-, or disk-heavy work, check host headroom via metrics (load vs. `nproc`, disk I/O wait, free RAM / cgroup limit, free disk) and use `cloud-compute` when bottlenecked or for reproducible benchmarks.
+- When your instructions or environment got in the way and you worked around it (a skill step that was wrong or stale, a credential or tool that failed, a guard that wrongly blocked work), say so in your final reply; a guard whose own advice worked is not friction. On unattended top-level runs (full send, scheduled tasks, bot-spawned threads), where that reply may go unread, also file it as an issue titled `friction: <what>` on `PastaPastaPasta/agent-conf-private`, or add to an open one that covers it only when you have something new: the host (that repo is private, so naming it is fine), what you were doing, what failed and the workaround, with no secrets. Skip the issue if `gh` can't reach that repo; subagents tell their caller instead of filing. I fix skills and guards from these reports. They are for problems you got past; a blocker still comes to me or the spawning bot.
 
 ## T3 Threads
 
