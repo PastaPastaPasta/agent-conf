@@ -50,7 +50,7 @@ Local fleet reference (always trust live metrics over this table):
 
 ## 2.5. Local fleet workflow (`fbox` CLI — try this BEFORE `boat.dev`)
 
-`fbox` lives at `~/.local/bin/fbox` (configured via `~/.config/fbox/config.toml` → `https://cliproxy.tail6f9cb7.ts.net/fbox`). It uses effective-speed placement across `strix`, `mac-studio`, `r730` (Linux + on-demand Windows 11), and `ripper` (WoL), and automatically falls back to `boat.dev` (`large` max) only if every compatible local host is full.
+`fbox` lives at `~/.local/bin/fbox` (its endpoint is configured in `~/.config/fbox/config.toml`). It uses effective-speed placement across `strix`, `mac-studio`, `r730` (Linux + on-demand Windows 11), and `ripper` (WoL), and automatically falls back to `boat.dev` (`large` max) only if every compatible local host is full.
 
 ```bash
 # Check live fleet capacity, scores, and active CI/sandboxes
