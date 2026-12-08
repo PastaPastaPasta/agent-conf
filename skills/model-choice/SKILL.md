@@ -26,7 +26,7 @@ Set model and effort on every delegation.
 - Grok and Gemini take only easy or normal implementation: never hard implementation, judgement or management. Gemini means Gemini 4 Neon through Antigravity; never Gemini 4 Carbon, and never Opus through Antigravity. Grok means `grok/grok-4.7`, the single Grok entry (its xAI accounts are reached through cliproxy); where the `grok` provider is disabled or doesn't list `grok-4.7`, run it as provider `codex`, model `grok-4.7`, which is the same cliproxy path. Don't route work through the Cursor provider.
 - A review is one reviewer, preferably from another model family than the author: Astra high, else Opus 5.5 high when OpenAI is DEFICIT or CRITICAL, else Muse Wonder full high when Claude is too. Never Sonnet as a reviewer. `limits` names the reviewer.
 - Critical design (consensus, security, protocol), or when pasta says "council" -> `council` skill.
-- Codebase search -> `Explore` subagent (Haiku), in Claude Code.
+- A codebase search worth delegating (it spans many files and you only need the conclusion) -> `Explore` subagent (Haiku), in Claude Code. Do a lookup whose target you already know yourself.
 - Titles and other text generation -> Luna (`gpt-6-luna`), low.
 - Local Inkling 2 Mini (`inkling-2-mini`, OpenCode `strix-inkling/inkling-2-mini`) has a fixed number of slots shared by every box. Before starting new work on it, check its capacity endpoint (address in the `fleet` skill's local LLM doc). If it reports `saturated`, or the check fails, use another model. A request rejected with HTTP 409 `inkling_saturated` means the same: launch the work on another model rather than retrying.
 
