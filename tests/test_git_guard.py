@@ -85,6 +85,23 @@ CASES = [
     (2, "git config --global --remove-section gpg"),
     (2, "echo $(git add -A)"),
     (2, "env GIT_CONFIG_COUNT=0 git commit -m x"),
+    # GIT_CONFIG_GLOBAL: allowed inline for non-git, non-shell commands; blocked for git, shells, exports, bare assigns
+    (0, "GIT_CONFIG_GLOBAL=/dev/null dg import --dry-run"),
+    (0, "GIT_CONFIG_GLOBAL=/tmp/empty.cfg ./target/debug/dg import --dry-run"),
+    (0, "env GIT_CONFIG_GLOBAL=/dev/null dg import --dry-run"),
+    (0, "FOO=1 GIT_CONFIG_GLOBAL=/dev/null dg --repo git"),
+    (0, "GIT_CONFIG_GLOBAL=/dev/null echo hi && git commit -m x"),
+    (2, "GIT_CONFIG_GLOBAL=/dev/null"),
+    (2, "GIT_CONFIG_GLOBAL=/dev/null && git commit -m x"),
+    (2, "export GIT_CONFIG_GLOBAL=/dev/null"),
+    (2, "unset GIT_CONFIG_GLOBAL"),
+    (2, "env -u GIT_CONFIG_GLOBAL dg import"),
+    (2, "env GIT_CONFIG_GLOBAL=/dev/null git commit -m x"),
+    (2, "env -i GIT_CONFIG_GLOBAL=/dev/null git commit -m x"),
+    (2, "GIT_CONFIG_GLOBAL=/dev/null /usr/bin/git status"),
+    (2, "GIT_CONFIG_GLOBAL=/dev/null bash -c 'git commit -m x'"),
+    (2, "GIT_CONFIG_GLOBAL=/dev/null sh -c 'dg import'"),
+    (2, "GIT_CONFIG_COUNT=0 dg import"),
 ]
 
 # Rule 3 runs against throwaway checkouts. Remote names differ by machine, so
