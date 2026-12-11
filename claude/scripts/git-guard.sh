@@ -44,7 +44,7 @@ segs=$(printf '%s' "$cmd" | perl -0777 -pe '
 
 # Command position: segment start, optional subshell/substitution openers,
 # shell keywords, wrappers, and env assignments.
-lead='^[[:space:]]*([$({}`][[:space:]]*)*((if|elif|while|until|do|then|else|exec|command|nohup|sudo|nice|time|env|!)[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+|timeout[[:space:]]+[0-9]+[smhd]?[[:space:]]+)*'
+lead='^[[:space:]]*([$({}`][[:space:]]*)*((if|elif|while|until|do|then|else|exec|command|nohup|sudo|nice|time|!)[[:space:]]+|env([[:space:]]+(-u[[:space:]]+[^[:space:]]+|--unset=[^[:space:]]+|-[a-zA-Z]+))*[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+|timeout[[:space:]]+[0-9]+[smhd]?[[:space:]]+)*'
 end='([[:space:])]|$)'
 # git global options that may sit between `git` and the subcommand.
 gitopt='([[:space:]]+(-C[[:space:]]+[^[:space:]]+|-c[[:space:]]+[^[:space:]]+|-[^[:space:]]+))*'
@@ -53,7 +53,9 @@ args='([[:space:]]+[^[:space:]]+)*'
 # Config keys that control signing, and values that turn it on (allowed).
 sigkey='(commit\.gpgsign|tag\.gpgsign|gpg\.[A-Za-z0-9.]+|user\.signingkey)'
 enable='(commit|tag)\.gpgsign([[:space:]]+|=)(true|yes|on|1)'
-cfgvar='GIT_CONFIG_(COUNT|KEY_[0-9]+|VALUE_[0-9]+|PARAMETERS|GLOBAL)'
+cfgvar='GIT_CONFIG_(COUNT|KEY_[0-9]+|VALUE_[0-9]+|PARAMETERS)'
+allcfgvar='GIT_CONFIG_(COUNT|KEY_[0-9]+|VALUE_[0-9]+|PARAMETERS|GLOBAL)'
+git_or_sh="([^[:space:]]*/)?(git(-[a-z0-9-]+)?|sh|bash|zsh|dash|ksh|eval)${end}"
 
 staging='staging everything (git add -A/--all/-u/., git commit -a) is not allowed.
 Check `git status`, then `git add` the specific files this task changed.'
@@ -171,7 +173,10 @@ while IFS= read -r seg; do
        { has "${lead}git${gitopt}[[:space:]]+config${args}[[:space:]]+${sigkey}[[:space:]]+[^<>[:space:]]+${end}" && \
          ! has "${lead}git${gitopt}[[:space:]]+config${args}[[:space:]]+(--get[a-z-]*|get|--list|-l)${end}" && ! has "${enable}${end}"; } || \
        has "${lead}((export|declare|typeset|local|readonly)${args}[[:space:]]+)?${cfgvar}=" || \
-       has "${lead}(unset|env)${args}[[:space:]]+(-u[[:space:]]*|--unset=?)?${cfgvar}${end}"; then
+       has "${lead}(export|declare|typeset|local|readonly)${args}[[:space:]]+GIT_CONFIG_GLOBAL=" || \
+       has "${lead}GIT_CONFIG_GLOBAL=[^[:space:]]*([[:space:]]+[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)*[[:space:])}]*$" || \
+       { has "${lead}GIT_CONFIG_GLOBAL=" && has "${lead}${git_or_sh}"; } || \
+       has "${lead}(unset|env)${args}[[:space:]]+(-u[[:space:]]*|--unset=?)?${allcfgvar}${end}"; then
     reason=$signing
   elif [[ $seg =~ $gh_re ]]; then
     reason=$(platform_fork_reason)
