@@ -18,7 +18,7 @@ Set model and effort on every delegation.
 - Implementation on Claude: Opus 5.5 high at every difficulty. Never run Opus at medium.
 - Where implementation goes depends on Claude's state in `limits`:
   - EXCESS: everything except reviews and councils stays on Claude, even when other subscriptions are in excess too.
-  - STABLE: easy implementation moves to a subscription in EXCESS, and only if one is: GPT 6.2 Astra (`gpt-6.2-astra`) high, Muse Wonder full (`muse-wonder-full-1.0`) high, or Gemini 4 Neon (`gemini-4-neon`, provider `antigravity`) high.
+  - STABLE: easy implementation moves to a subscription in EXCESS, and only if one is: GPT 6.3 Astra (`gpt-6.3-astra`) high, Muse Wonder full (`muse-wonder-full-1.0`) high, or Gemini 4 Neon (`gemini-4-neon`, provider `antigravity`) high.
   - LIMITED: all implementation except the hardest moves to a subscription in EXCESS or STABLE.
   - DEFICIT: long-running managers pause non-critical work. Implementation continues on other subscriptions; non-critical work blocked on design or judgement waits.
   - CRITICAL: as DEFICIT, but nearly all work pauses.

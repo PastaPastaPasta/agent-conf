@@ -1,6 +1,6 @@
 ---
 name: sol-loop
-description: Run a budgeted cross-provider review loop with GPT 6.2 Astra until author and reviewer agree. Use only when the user explicitly says 'sol loop' (otherwise use code-review-validator).
+description: Run a budgeted cross-provider review loop with GPT 6.3 Astra until author and reviewer agree. Use only when the user explicitly says 'sol loop' (otherwise use code-review-validator).
 ---
 
 # sol-loop
@@ -45,7 +45,7 @@ missing or pre-failing checks in the brief.
 
 ## 2. Start Astra
 
-Call `orchestrator_capabilities` and use `gpt-6.2-astra` on the `codex`
+Call `orchestrator_capabilities` and use `gpt-6.3-astra` on the `codex`
 provider unless the user named a version. Set `reasoningEffort: high` every
 round. Record provider, model and effort. Use `delegate_task` every round
 (`role: "review"`, `mode: "async"`). Save `taskId`. New `clientRequestId` per

@@ -22,7 +22,7 @@ Actual comment.
 - `<Harness>` is your harness name: `Claude`, `Codex`, `Cursor`, `Gemini`, or
   `OpenCode`.
 - `<model-slug>` is the exact ID of the model you are running as (for example
-  `claude-opus-5-5`, `gpt-6.2-astra`, `grok-4.7`, `gemini-4-neon`, or
+  `claude-opus-5-5`, `gpt-6.3-astra`, `grok-4.7`, `gemini-4-neon`, or
   `inkling-2-mini`).
 - Do not reword the prefix: `pr_wait.py` recognizes our own replies by
   `Posted autonomously by <Harness>`.
