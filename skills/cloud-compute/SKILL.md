@@ -62,7 +62,8 @@ fbox run --type large --push . --timeout 1800 -- make -j8 check
 # Multi-step sandbox (local xlarge = 16c/32G is free; fallback auto-caps at boat large)
 SANDBOX_ID="$(fbox new --type xlarge --ttl 3600 --name "work-<task>" --json | jq -r '.id')"
 fbox scp ./repo "$SANDBOX_ID":/home/runner/work
-fbox exec "$SANDBOX_ID" --cwd /home/runner/work --timeout 600 -- cargo test
+fbox exec --cwd /home/runner/work --timeout 600 "$SANDBOX_ID" -- cargo test   # options go BEFORE the id
+fbox scp "$SANDBOX_ID":/home/runner/work/out.tgz ./out   # download: dst is a directory; file lands at ./out/out.tgz
 fbox snapshot "$SANDBOX_ID" warm-base   # save CoW snapshot for warm --from reuse
 fbox delete "$SANDBOX_ID"
 
