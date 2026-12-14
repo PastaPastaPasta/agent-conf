@@ -115,6 +115,37 @@ def main():
             print(f"FAIL(cli): expected {expected}, got {res.returncode} for {argv!r} env={extra_env} (stderr={res.stderr!r})")
             failed += 1
     total += len(cli_cases)
+    # Test dual-install self-loop prevention (~/.local/bin/boat and ~/.ascii/bin/boat both wrapped, real at ~/.ascii/bin/boat.real)
+    import shutil, tempfile
+    with tempfile.TemporaryDirectory() as td:
+        fake_home = pathlib.Path(td)
+        (fake_home / ".local/bin").mkdir(parents=True)
+        (fake_home / ".ascii/bin").mkdir(parents=True)
+        shutil.copy2(wrapper, fake_home / ".local/bin/boat")
+        shutil.copy2(wrapper, fake_home / ".ascii/bin/boat")
+        real_stub = fake_home / ".ascii/bin/boat.real"
+        real_stub.write_text("#!/bin/sh\necho REAL_BOAT_RAN \"$@\"\n")
+        real_stub.chmod(0o755)
+        env = {k: v for k, v in os.environ.items() if k != "BOAT_REAL_BIN"}
+        env["HOME"] = str(fake_home)
+        for invoked in (fake_home / ".local/bin/boat", fake_home / ".ascii/bin/boat"):
+            r_ok = subprocess.run([str(invoked), "list", "--all"], env=env, text=True, capture_output=True)
+            if r_ok.returncode != 0 or "REAL_BOAT_RAN list --all" not in r_ok.stdout:
+                print(f"FAIL(dual-install allow): {invoked} rc={r_ok.returncode} out={r_ok.stdout!r} err={r_ok.stderr!r}")
+                failed += 1
+            r_blk = subprocess.run([str(invoked), "new", "--type", "large", "--ttl", "3600"], env=env, text=True, capture_output=True)
+            if r_blk.returncode != 2:
+                print(f"FAIL(dual-install block): {invoked} rc={r_blk.returncode} err={r_blk.stderr!r}")
+                failed += 1
+        # Also test version-skew guard (different bytes in ~/.ascii/bin/boat) + directory in BOAT_REAL_BIN
+        (fake_home / ".ascii/bin/boat").write_text("#!/usr/bin/env bash\n# boat-cli-guard v2\necho WRONG_WRAPPER\n")
+        (fake_home / ".ascii/bin/boat").chmod(0o755)
+        env_dir = {**env, "BOAT_REAL_BIN": str(fake_home / ".ascii/bin")}
+        r_skew = subprocess.run([str(fake_home / ".local/bin/boat"), "list"], env=env_dir, text=True, capture_output=True)
+        if r_skew.returncode != 0 or "REAL_BOAT_RAN list" not in r_skew.stdout:
+            print(f"FAIL(version-skew/dir): rc={r_skew.returncode} out={r_skew.stdout!r} err={r_skew.stderr!r}")
+            failed += 1
+        total += 5
     print(f"boat-guard: {total - failed}/{total} cases pass")
     sys.exit(1 if failed else 0)
 

@@ -1,21 +1,30 @@
 #!/usr/bin/env bash
-# CLI wrapper for `boat` installed at ~/.local/bin/boat (delegating to the real binary).
+# boat-cli-guard: CLI wrapper for `boat` (delegating to the real binary).
 # Enforces the same Boat.dev / fbox guardrails across EVERY harness (Claude, Codex,
 # Antigravity, subagents, bash loops). When `fbox` falls back to boat.dev automatically,
 # it sets FBOX_INTERNAL_BOAT=1 and passes straight through.
 set -eu
 
+is_self_wrapper() {
+  local cand=$1
+  [ "$cand" = "$0" ] && return 0
+  [ "$cand" -ef "$0" ] && return 0
+  head -n 5 "$cand" 2>/dev/null | LC_ALL=C grep -q 'boat-cli-guard' && return 0
+  return 1
+}
+
 find_real_boat() {
   for cand in \
     "${BOAT_REAL_BIN:-}" \
+    "$HOME/.ascii/bin/boat.real" \
     "$HOME/.local/bin/boat.real" \
     "$HOME/.ascii/bin/boat"; do
-    if [ -n "$cand" ] && [ -x "$cand" ] && [ "$cand" != "$0" ]; then
+    if [ -n "$cand" ] && [ -f "$cand" ] && [ -x "$cand" ] && ! is_self_wrapper "$cand"; then
       printf '%s\n' "$cand"
       return 0
     fi
   done
-  echo "boat-cli-guard: real boat binary not found (~/.local/bin/boat.real or ~/.ascii/bin/boat)" >&2
+  echo "boat-cli-guard: real boat binary not found (~/.ascii/bin/boat.real or ~/.local/bin/boat.real)" >&2
   exit 127
 }
 
