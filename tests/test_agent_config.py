@@ -733,5 +733,38 @@ check(rc == 0 and (E / "workspace/agent-memory/memory/workspace-dash/from-remote
       and sh("git", "-C", str(E / "workspace/agent-memory"), "config", "core.hooksPath").stdout.strip() == ".githooks",
       "clean ~/workspace/agent-memory editing clone is fast-forwarded and configures .githooks", out)
 
+# --- Antigravity CLI and T3 Code installs without ~/.gemini still populate ~/.gemini skills and GEMINI.md -----
+for tag, anchor in (
+    ("AGCLI", ".gemini/antigravity-cli"),
+    ("T3P", ".t3/userdata/providers/antigravity/deadbeef/config"),
+    ("T3T", ".t3/tools/antigravity-acp/linux-x64"),
+):
+    H = machine(tag, "shared")
+    sh("git", "remote", "set-url", "origin", str(gorigin), cwd=H / "workspace/agent-conf")
+    (H / anchor).mkdir(parents=True)
+    rc, out = ac(H, "sync")
+    live_h = H / ".local/share/agent-config/live"
+    check(rc == 0
+          and (H / ".gemini/config/skills/gamma").resolve() == live_h / "skills/gamma"
+          and (H / ".gemini/config/skills/everywhere").resolve() == live_h / "skills/everywhere"
+          and (H / ".gemini/skills/gamma").resolve() == live_h / "skills/gamma"
+          and (H / ".gemini/skills/everywhere").resolve() == live_h / "skills/everywhere"
+          and "Gemini rules" in (H / ".gemini/GEMINI.md").read_text(),
+          f"Antigravity anchor ({anchor}) populates ~/.gemini skills and GEMINI.md without pre-existing ~/.gemini/config", out)
+    rc2, out2 = ac(H, "sync")
+    check(rc2 == 0 and "linked" not in out2 and "rendered" not in out2,
+          f"second sync after Antigravity bootstrap ({anchor}) is a no-op", out2)
+
+T3N = machine("T3N", "shared")
+sh("git", "remote", "set-url", "origin", str(gorigin), cwd=T3N / "workspace/agent-conf")
+(T3N / ".t3/userdata/providers/codex").mkdir(parents=True)
+(T3N / ".t3/tools/other").mkdir(parents=True)
+(T3N / ".t3/userdata/settings.json").write_text('{"providerInstances": {"codex": {"enabled": true}}}\n')
+rc, out = ac(T3N, "sync")
+check(rc == 0 and not (T3N / ".gemini").exists(),
+      "T3 Code without Antigravity does not create ~/.gemini", out)
+ac_mod.HOME = T3N
+check(not ac_mod.has_anchor(".nonexistent"), "has_anchor treats a bare string as a single path, not characters")
+
 print("FAILURES:", fails)
 sys.exit(1 if fails else 0)
