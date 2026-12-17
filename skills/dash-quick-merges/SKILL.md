@@ -11,8 +11,8 @@ Triage and rank recently opened Dash Core pull requests to surface small, low-ri
 
 1. **Always Link PRs**: Every PR mention must be a clickable markdown link formatted as `[#<num>](https://github.com/dashpay/dash/pull/<num>)` (or `[<title>](https://github.com/dashpay/dash/pull/<num>)`). Never output bare PR numbers like `#7610` without links.
 2. **Sort by Readiness and Size**: Group PRs into clear semantic categories (Ready Tonight / Top Merge Candidates, Fast Follow-ups, Blocked/Drafts, and Large Changes), ordered from smallest change footprint to largest within each group.
-3. **Distinguish CI Failures**: Separate genuine code/test failures from known infrastructure quirks or advisory jobs (such as `predict_conflicts` or base cache misses like `linux64_asan-build`).
-4. **Distinguish Human ACKs from Bots**: Treat human maintainer approvals (`UdjinM6`, `knst`, `PastaPastaPasta`, `odimm`, etc.) as authoritative, and automated bot reviews (`@thepastaclaw`, `@coderabbitai`) as corroborating evidence.
+3. **Distinguish CI Failures**: Separate genuine code/test failures from known infrastructure quirks or advisory jobs (such as `ClangFormat`, which never fails on formatting, or base cache misses like `linux64_asan-build`). Conflict prediction is a scheduled comment, not a check.
+4. **Distinguish Human ACKs from Bots**: Treat human maintainer approvals (`UdjinM6`, `knst`, `PastaPastaPasta`, `kwvg`, etc.) as authoritative, and automated bot reviews (`@thepastaclaw`, `@coderabbitai`) as corroborating evidence.
 5. **Traceable Code References**: Include standalone workspace file paths with line references (e.g. `test/functional/feature_protx_version.py:258`) for the top candidates so maintainers can immediately inspect the code.
 
 ## Workflow

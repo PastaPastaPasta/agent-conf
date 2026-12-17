@@ -32,7 +32,7 @@ Recognize automation by actor identity and by unmistakable signed/body text; ide
 - Healthy current CI strongly supports readiness. Pending required-looking suites usually mean “wait,” not “failed.”
 - Interpret each current failure. A patch-caused test failure is a blocker; a documented infrastructure failure or credible flake may be a caveat, but never wave it away without evidence.
 - Canceled, skipped, neutral, and superseded reruns are not ordinary failures. Inspect timestamps and duplicate check names.
-- `BEHIND`, merge-conflict predictions, and fast-forward checks can mean a rebase is required. Confirm using current merge state and relevant check/comment evidence.
+- `BEHIND`, a `needs rebase` label and the scheduled conflict-prediction comment can mean a rebase is required. Confirm using current merge state and relevant check/comment evidence.
 - GitHub's `mergeStateStatus` is a clue, not a full explanation. Branch protection can say `BLOCKED` merely because approvals are missing.
 - Empty CI on a new PR means “not yet validated,” not green.
 

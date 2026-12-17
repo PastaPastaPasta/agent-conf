@@ -108,7 +108,7 @@ Before writing a Dash-only fix (a workaround, guard, flag or build tweak), look 
   - code the change makes dead.
 - **Explain differences in the commit body:**
   - `Dash adaptations:` what you changed and why.
-  - `Not applicable to Dash:` permanent omissions, such as features Dash never adopts, MSVC/vcpkg, and Bitcoin-only CI. These don't make a backport partial.
+  - `Not applicable to Dash:` permanent omissions that `AGENTS.md` does not already list, such as MSVC/vcpkg and Bitcoin-only CI. Hunks for the never-adopted features (SegWit, RBF, feefilter, signet) are dropped without comment. None of these make a backport partial.
   - `Omitted (partial backport):` only for something deferred to a named `bitcoin#M`, with the subject prefixed `partial `. Landing M first is usually better.
 - **Keep every commit building.** Fold fixes into the commit that needs them instead of stacking fix-up commits at the tip.
 
@@ -127,7 +127,7 @@ Before writing a Dash-only fix (a workaround, guard, flag or build tweak), look 
 ## Filing
 
 - **PR title:** `backport: bitcoin#A, bitcoin#B (partial), …`.
-- **PR body:** each upstream PR with its adaptations, what was omitted and why, and the prerequisites you added.
+- **PR body:** file with the `file-pr` skill. The body follows `.github/PULL_REQUEST_TEMPLATE.md`, read from the base branch each time, never written from memory. Where the template asks what was done, list each upstream PR with its adaptations, what was omitted and why, and the prerequisites you added.
 - **Review against upstream:** the `backport-pr-codereview` skill checks each hunk once the PR is pushed.
 - **After rewriting history,** make sure the commit bodies and the PR body still match the commits.
 - **Side findings** (a needed bump, a missing prerequisite) become an issue or a follow-up, not just a line in the report.

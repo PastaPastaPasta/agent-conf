@@ -56,6 +56,14 @@ a replacement with the same body, and close the fork PR with a link to it.
 Its `PLATFORM_FORK_OK=1` override is only for branches meant to stay on the fork
 with no PR (git pins); never use it to file a PR.
 
+### dashpay/dash: milestone and `full-ci`
+
+- A non-draft PR fails the `Require a milestone` check until it has a milestone:
+  set one if you have the rights (`gh pr edit <N> --milestone <title>`),
+  otherwise name the intended one in your report. TSan, macOS, Windows, aarch64,
+  fuzz and the multiprocess functional tests run on a PR only with the `full-ci`
+  label; without it those jobs are skipped, which is not a pass.
+
 ## Title
 
 Titles usually become commit messages, so follow the repo's conventions. Look

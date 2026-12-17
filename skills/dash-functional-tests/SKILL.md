@@ -20,7 +20,7 @@ Measured on pasta's laptop (M4 Pro), full suite at `-j32`:
 
 ## Run
 
-From a Dash Core source dir or build dir, using the `python3` that has `dash_hash`. The helper runs `test_runner.py` with the same interpreter. It must run outside the agent sandbox: creating a RAM disk needs `hdiutil`/`diskutil`, and on macOS the volume lives under `/Volumes`.
+From a Dash Core build dir, or from the source dir when its build is in `build/` (CMake writes `test/config.ini` only under the build dir), using the `python3` that has `dash_hash`. The helper runs `test_runner.py` with the same interpreter. It must run outside the agent sandbox: creating a RAM disk needs `hdiutil`/`diskutil`, and on macOS the volume lives under `/Volumes`.
 
 ```bash
 H=<this-skill-dir>/scripts/dash_test_ramdisk.py   # next to this SKILL.md
@@ -35,7 +35,7 @@ python3 $H run --nocleanup --tracerpc --loglevel=DEBUG feature_block.py
 For one test run directly, point `TMPDIR` at the RAM disk, and stop if the helper fails. Otherwise `TMPDIR` is empty and the test silently runs on the SSD:
 
 ```bash
-D="$(python3 -I $H path)" && TMPDIR="$D" test/functional/wallet_basic.py --descriptors
+D="$(python3 -I $H path)" && TMPDIR="$D" build/test/functional/wallet_basic.py --configfile=build/test/config.ini --descriptors
 ```
 
 - **macOS:** there is only ever one RAM disk per machine. The helper reuses any mounted `/Volumes/dashtest*` RAM disk; only if none exists does it create a 4 GB APFS one at `/Volumes/dashtest-$USER`. If the existing disk isn't writable, the helper falls back to the temp dir instead of creating a second disk. Never create one yourself with `hdiutil`; if `status` reports more than one, `detach` the extras. The helper refuses a non-RAM volume at `/Volumes/dashtest-$USER`.

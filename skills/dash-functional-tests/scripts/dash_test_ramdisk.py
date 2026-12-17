@@ -206,15 +206,17 @@ def runner_argv(test_runner, args, base):
 
 
 def find_test_runner():
-    """test_runner.py in the current dir (source tree or build dir), else at the git top level."""
-    candidates = [os.path.join("test", "functional", "test_runner.py")]
+    """test_runner.py of the build (./build or the current dir), else of the git top level.
+
+    CMake writes test/config.ini only under the build dir, so the build's runner comes first.
+    """
     top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
-    if top:
-        candidates.append(os.path.join(top, "test", "functional", "test_runner.py"))
+    candidates = [os.path.join(root, sub, "test", "functional", "test_runner.py")
+                  for root in ("", top) for sub in ("build", "")]
     for runner in candidates:
         if os.path.isfile(runner):
             return runner
-    die("run this from a Dash Core source or build dir (test/functional/test_runner.py not found)")
+    die("run this from a Dash Core build dir, or a source dir with its build in build/ (test/functional/test_runner.py not found)")
 
 
 def ensure_or_warn():

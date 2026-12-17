@@ -13,7 +13,7 @@ Audit Dash Core with a consensus-first mindset. Prioritize real exploitability, 
 
 - Identify the invariant first: consensus agreement, quorum authenticity, lock safety, deterministic masternode state, credit pool correctness, or replay resistance.
 - Inspect the real diff and surrounding code, not only final file snapshots.
-- Map activation heights, sporks, cache dependencies, and reorg or restart behavior before judging correctness.
+- Map activation heights, deployments, cache dependencies, and reorg or restart behavior before judging correctness.
 
 ## Prioritize These Surfaces
 
@@ -21,7 +21,8 @@ Audit Dash Core with a consensus-first mindset. Prioritize real exploitability, 
 - Review `src/llmq/*` and `src/bls/*` for quorum selection, DKG, recovered signatures, aggregation, batch verification, and expensive peer-triggered work.
 - Review `src/chainlock/*` and `src/instantsend/*` for conflicting lock handling, replay protection, stale-state use, and retroactive or reorg-sensitive behavior.
 - Review `src/evo/*` for special transaction parsing, deterministic masternode transitions, coinbase payload rules, asset locks, credit pool accounting, and EvoDB consistency.
-- Review `src/governance/*`, `src/masternode/*`, `src/spork.*`, and `src/coinjoin/*` for malformed message handling, threshold or authorization mistakes, persistence bugs, and denial-of-service vectors.
+- Review `src/governance/*`, `src/masternode/*`, and `src/coinjoin/*` for malformed message handling, threshold or authorization mistakes, persistence bugs, and denial-of-service vectors.
+- Sporks are test-chain only (AGENTS.md, "Dash-Specific Review Hotspots"): do not report spork toggling or `SPORK`/`GETSPORKS` handling as a mainnet attack path.
 
 ## Run the Attack Checklist
 
@@ -36,7 +37,7 @@ Audit Dash Core with a consensus-first mindset. Prioritize real exploitability, 
 ## Prove the Issue
 
 - Prefer unit tests in `src/test/*.cpp` for deterministic parser, state-transition, and consensus-adjacent regressions.
-- Prefer functional tests in `test/functional/*.py` for multi-node, spork, quorum, ChainLocks, InstantSend, and reorg scenarios.
+- Prefer functional tests in `test/functional/*.py` for multi-node, deployment, quorum, ChainLocks, InstantSend, and reorg scenarios.
 - Prefer fuzz targets in `src/test/fuzz/*` when the issue is parser or message-surface oriented.
 - If a full reproducer is not feasible, explain the exact blocker and provide the narrowest defensible claim.
 

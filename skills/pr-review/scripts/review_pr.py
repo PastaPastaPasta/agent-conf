@@ -167,7 +167,7 @@ def risk_notes(pr: Dict[str, Any], status: Dict[str, Any], checks: List[Dict[str
 
     if not body:
         notes.append("PR body is empty.")
-    elif "testing" not in body.lower():
+    elif not re.search(r"test(ed|ing)", body, re.I):
         notes.append("PR body has no explicit testing section.")
 
     if pr.get("draft"):

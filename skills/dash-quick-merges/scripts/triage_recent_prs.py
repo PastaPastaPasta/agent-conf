@@ -65,7 +65,7 @@ def triage_single_pr(repo: str, pr: dict, bot_usernames: set):
         state = c.get("state") or c.get("conclusion") or c.get("status")
         name = c.get("name") or c.get("context") or "unknown"
         if state in ["FAILURE", "failure", "ACTION_REQUIRED", "TIMED_OUT", "CANCELLED", "cancelled"]:
-            if "predict_conflicts" in name:
+            if "ClangFormat" in name:
                 advisory_failures.append(name)
             else:
                 real_failures.append(name)

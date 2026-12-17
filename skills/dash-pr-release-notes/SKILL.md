@@ -15,9 +15,11 @@ Add release notes as committed repo content, not as prose embedded in the GitHub
 2. Determine the PR number from the user request, PR URL, current branch, or
    GitHub metadata.
 3. Read one or two local examples before writing.
-   Start with small PR-note examples such as `doc/release-notes-7181.md` and
-   `doc/release-notes-25957.md`. Read larger release notes only if the correct
-   section heading is unclear.
+   Start with small PR-note examples: `ls doc/release-notes-[0-9]*.md` lists
+   the current ones (each release folds them into `doc/release-notes.md`, so
+   fixed names go stale; in 2026-12 `doc/release-notes-7812.md` is a short
+   Dash one and `doc/release-notes-27101.md` a backported one). Read larger
+   release notes only if the correct section heading is unclear.
 4. Choose the narrowest accurate release-notes section heading.
    Prefer headings already used in Dash release notes, such as `Wallet`,
    `Updated RPCs`, `New RPCs`, `GUI changes`, `Build System`, `Bug Fixes`, or
