@@ -80,7 +80,15 @@ changes:
 > worktrees. Super unintuitive. Now your preferences always apply.
 
 - Use the repo's PR template when it has one (`.github/PULL_REQUEST_TEMPLATE.md`);
-  fill its sections and delete its helper text.
+  fill its sections and delete its helper text. Read it from the base branch
+  as it is now, every time you write a PR body:
+  `gh api "repos/<owner>/<repo>/contents/.github/PULL_REQUEST_TEMPLATE.md?ref=<base>" --jq .content | base64 -d`.
+  Never write its headings or checklist from memory, from an earlier PR body
+  or from a checkout that may be behind: templates change, and a model's
+  recall is of an old one (dashpay/dash dropped two checklist lines in
+  2026-09, and PRs kept being filed with them). This holds when you file with
+  `gh api` or another tool instead of this skill, and when a delegated agent
+  writes the body for you.
 - Say how you tested or proved the change, in a line or two.
 - No `@mentions`, and no internal tracking or audit IDs; GitHub `#123` refs are
   fine.
