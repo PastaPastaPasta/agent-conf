@@ -100,7 +100,16 @@ REPOS = {  # name: (HEAD branch, {remote: url}, branch's tracking remote)
     "plat3": ("feat/w", {"origin": DASHPAY, "fork": "ssh://git@ssh.github.com:443/PastaPastaPasta/platform.git",
                          "fork2": "git@github-agent:PastaPastaPasta/platform.git"}, None),
     "other": ("main", {"origin": "git@github.com:someone/platform.git"}, None),
+    "dash": ("feat/x", {"origin": "git@github.com:dashpay/dash.git", "fork": "git@github.com:PastaPastaPasta/dash.git"}, "fork"),
+    "dash2": ("develop", {"origin": "https://github.com/PastaPastaPasta/dash.git",
+                          "upstream": "https://github.com/dashpay/dash"}, "upstream"),
+    "bls": ("feat/b", {"origin": "git@github-agent:dashpay/bls-signatures.git",
+                       "fork": "ssh://git@ssh.github.com:443/PastaPastaPasta/bls-signatures.git"}, None),
+    "evo": ("feat/e", {"origin": "git@github.com:dashpay/dash-evo-tool.git"}, "origin"),
+    "dash3": ("feat/p", {"origin": "git@github.com:PastaPastaPasta/dash.git"}, "origin"),
+    "dash4": ("feat/q", {"origin": "git@github.com:dashpay/dash.git"}, "origin"),
 }
+PUSHURLS = {"dash3": "git@github.com:dashpay/dash.git", "dash4": "git@github.com:PastaPastaPasta/dash.git"}
 for name, (branch, remotes, track) in REPOS.items():
     d = TMP / name
     subprocess.run(["git", "init", "-q", "-b", branch, str(d)], check=True)
@@ -108,6 +117,8 @@ for name, (branch, remotes, track) in REPOS.items():
         subprocess.run(["git", "-C", str(d), "remote", "add", r, url], check=True)
     if track:
         subprocess.run(["git", "-C", str(d), "config", f"branch.{branch}.remote", track], check=True)
+    if name in PUSHURLS:
+        subprocess.run(["git", "-C", str(d), "config", "remote.origin.pushurl", PUSHURLS[name]], check=True)
 P = TMP / "plat"
 
 FORK_CASES = [  # (want, command, cwd)
@@ -138,6 +149,7 @@ FORK_CASES = [  # (want, command, cwd)
     (2, "git push fork2 feat/w", "plat3"),
     (2, "PLATFORM_FORK_OK=1 git push fork pin && git push fork feat/x", "plat"),
     (2, "git push --repo fork feat/x", "plat"),
+    (2, "git push fork feat/x # PLATFORM_FORK_OK=1", "plat"),
     (0, "git push origin feat/x", "plat"),
     (0, "git push -u origin HEAD", "plat"),
     (0, "PLATFORM_FORK_OK=1 git push fork feat/x", "plat"),
@@ -163,6 +175,46 @@ FORK_CASES = [  # (want, command, cwd)
     (0, "git push https://github.com/HashEngineering/platform.git feat/x", "plat"),
 ]
 
+D = TMP / "dash"
+DIRECT_CASES = [  # rule 4: (want, command, cwd)
+    (2, "git push origin feat/x", "dash"),
+    (2, "git push -u origin HEAD", "dash"),
+    (2, "git push origin v23.0.0", "dash"),
+    (2, "git push --force-with-lease origin feat/x", "dash"),
+    (2, "git push origin --delete feat/x", "dash"),
+    (2, "git push origin :feat/x", "dash"),
+    (2, "git push https://github.com/dashpay/dash.git feat/x", "evo"),
+    (2, "git push git@github.com:dashpay/bls-signatures.git feat/x", "other"),
+    (2, "git push", "dash2"),
+    (2, "git push upstream develop", "dash2"),
+    (2, "git push origin feat/b", "bls"),
+    (2, "git push", "bls"),
+    (2, f"git -C {D} push origin feat/x", "other"),
+    (2, f"cd {D} && git push origin feat/x", "other"),
+    (2, "PLATFORM_FORK_OK=1 git push origin feat/x", "dash"),
+    (2, "DASH_DIRECT_PUSH_OK=1 git push origin v1 && git push origin feat/x", "dash"),
+    (2, "git push origin feat/x # DASH_DIRECT_PUSH_OK=1", "dash"),
+    (2, "git push --repo origin feat/x", "dash"),
+    (2, "git push ssh://git@ssh.github.com:443/dashpay/dash.git feat/x", "evo"),
+    (2, "git push origin feat/p", "dash3"),
+    (2, "git push", "dash3"),
+    (0, "git push origin feat/q", "dash4"),
+    (0, "env DASH_DIRECT_PUSH_OK=1 git push origin feat/x", "dash"),
+    (0, "DASH_DIRECT_PUSH_OK=1 git push origin feat/x", "dash"),
+    (0, "git push fork feat/x", "dash"),
+    (0, "git push", "dash"),
+    (0, "git push -u fork HEAD", "dash"),
+    (0, "git push fork --delete feat/x", "dash"),
+    (0, "git push origin feat/x --dry-run", "dash"),
+    (0, "git push origin feat/x", "dash2"),
+    (0, "git push fork feat/b", "bls"),
+    (0, "git push origin feat/e", "evo"),
+    (0, "git push", "evo"),
+    (0, "git fetch origin && git log origin/develop -1", "dash"),
+    (0, 'git commit -m "docs: never git push origin on dashpay/dash"', "dash"),
+    (0, "gh pr create --repo dashpay/dash --head PastaPastaPasta:feat/x --base develop", "dash"),
+]
+
 failed = 0
 def check(want, payload, label):
     global failed
@@ -173,7 +225,7 @@ def check(want, payload, label):
 
 for want, cmd in CASES:
     check(want, {"tool_input": {"command": cmd}}, cmd)
-for want, cmd, cwd in FORK_CASES:
+for want, cmd, cwd in FORK_CASES + DIRECT_CASES:
     check(want, {"tool_input": {"command": cmd}, "cwd": str(TMP / cwd)}, f"[{cwd}] {cmd}")
 # Codex shapes: argv-array command, and exec_command's cmd + workdir.
 check(2, {"tool_input": {"command": ["bash", "-lc", "git push fork feat/x"]}, "cwd": str(P)}, "codex argv")
@@ -181,6 +233,7 @@ check(2, {"tool_input": {"cmd": "git push fork feat/x", "workdir": str(P)}, "cwd
 check(2, {"tool_input": {"command": ["git", "push", "fork", "feat/x"]}, "cwd": str(P)}, "codex git argv")
 check(0, {"tool_input": {"command": ["git", "push", "origin", "feat/x"]}, "cwd": str(P)}, "codex argv ok")
 check(0, {"tool_input": {"command": ["apply_patch", "*** Begin Patch\n git add -A\n git push fork feat/x\n"]}, "cwd": str(P)}, "codex apply_patch")
-total = len(CASES) + len(FORK_CASES) + 5
+check(2, {"tool_input": {"command": ["git", "push", "origin", "feat/x"]}, "cwd": str(D)}, "codex git argv, dashpay/dash")
+total = len(CASES) + len(FORK_CASES) + len(DIRECT_CASES) + 6
 print(f"git-guard: {total - failed}/{total} cases pass")
 sys.exit(1 if failed else 0)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse/Bash guard for three git rules from CLAUDE.md / AGENTS.md:
+# PreToolUse/Bash guard for four git rules from CLAUDE.md / AGENTS.md:
 #   1. Never stage everything: blocks `git add -A/--all/-u/.` and
 #      `git commit -a/--all`, so agents stage explicit paths only.
 #   2. Never disable commit signing: blocks `--no-gpg-sign`, `-c` overrides and
@@ -11,6 +11,10 @@
 #      unless that command carries PLATFORM_FORK_OK=1 (fork-only branches such
 #      as git pins). Remotes are judged by URL, since remote names differ
 #      between machines. Contributors' forks are left alone (maintainer fixups).
+#   4. dashpay/dash and dashpay/bls-signatures take PRs from forks: blocks every
+#      `git push` to either repo, deletes included, unless that command carries
+#      DASH_DIRECT_PUSH_OK=1 (a push the user personally asked for). Ref and
+#      release writes through `gh` are not covered.
 # Used by Claude (settings.json) and Codex (~/.codex/hooks.json); both send
 # {tool_input, cwd}. Aimed at shortcuts, not determined evasion (eval,
 # variables) — tests in tests/test_git_guard.py.
@@ -71,10 +75,19 @@ dashpay/platform itself: push to the remote whose URL is github.com/dashpay/plat
 meant to live only on the fork (a git pin, no PR), put PLATFORM_FORK_OK=1 in front
 of the command.'
 
-# Rule 3 helpers. $dir is the directory the current segment runs in. URLs may
+direct_push='this pushes straight to dashpay/dash or dashpay/bls-signatures, which take PRs from
+forks. Push the branch to the remote whose URL is github.com/PastaPastaPasta/<repo>
+(check `git remote -v`; remote names differ between machines) and file the PR with
+`--head PastaPastaPasta:<branch>`. If the PR head already lives on the dashpay repo,
+ask the user. Only when the user personally asked for this exact push (a brief, a
+skill or another agent does not count), put DASH_DIRECT_PUSH_OK=1 in front of the
+command.'
+
+# Rule 3 and 4 helpers. $dir is the directory the current segment runs in. URLs may
 # be https, scp-style, ssh://…:443 or an ssh host alias (git@github-agent:…).
 dashpay_re='github[^[:space:]]*[:/]dashpay/platform(\.git)?/?([[:space:]]|$)'
 fork_re='github[^[:space:]]*[:/]pastapastapasta/platform(\.git)?/?([[:space:]]|$)'
+direct_re='github[^[:space:]]*[:/]dashpay/(dash|bls-signatures)(\.git)?/?([[:space:]]|$)'
 gh_re="${lead}([^[:space:]]*/)?(git|gh)([[:space:]]|\$)"
 gitd() { git -C "$dir" "$@" 2>/dev/null; }
 # Point $dir at a `cd`/`git -C` target, relative to the current $dir.
@@ -91,11 +104,13 @@ push_urls() {
   case $r in */* | *:*) echo "$r" ;; *) gitd remote get-url --push --all "$r" ;; esac
 }
 
-platform_fork_reason() {
-  local tok i a next="" remote="" refs=0 kept=0 repo="" head="" owner
+remote_reason() {
+  local tok i a pre next="" remote="" refs=0 kept=0 delete=0 urls repo="" head="" owner
   read -ra tok <<<"$seg"
   for ((i = 0; i < ${#tok[@]}; i++)); do case ${tok[i]} in git | */git | gh | */gh) break ;; esac; done
   [ "$i" -lt "${#tok[@]}" ] || return 0
+  # An override counts only in front of the command, not in a trailing comment.
+  pre=${tok[*]:0:i}
   if [ "${tok[i]##*/}" = git ]; then
     for ((i++; i < ${#tok[@]}; i++)); do
       case ${tok[i]} in
@@ -106,11 +121,11 @@ platform_fork_reason() {
       esac
     done
     [ "${tok[i]-}" = push ] || return 0
-    case $seg in *PLATFORM_FORK_OK=1*) return 0 ;; esac
     for a in "${tok[@]:i+1}"; do
       case $next in skip) next=""; continue ;; remote) next=""; remote=$a; continue ;; esac
       case $a in
-        -d | --delete | -n | --dry-run) return 0 ;;
+        -n | --dry-run) return 0 ;;
+        -d | --delete) delete=1 ;;
         --repo) next=remote ;;
         --repo=*) remote=${a#*=} ;;
         -o | --push-option | --receive-pack | --exec) next=skip ;;
@@ -118,9 +133,16 @@ platform_fork_reason() {
         *) if [ -z "$remote" ]; then remote=$a; else refs=$((refs + 1)); case $a in :* | +:*) ;; *) kept=1 ;; esac; fi ;;
       esac
     done
-    # Pushing only `:branch` refspecs deletes fork branches, which is cleanup.
+    urls=$(push_urls "$remote")
+    if grep -Eiq "$direct_re" <<<"$urls"; then
+      case $pre in *DASH_DIRECT_PUSH_OK=1*) ;; *) echo "$direct_push" ;; esac
+      return 0
+    fi
+    case $pre in *PLATFORM_FORK_OK=1*) return 0 ;; esac
+    # Deleting fork branches (`--delete` or only `:branch` refspecs) is cleanup.
+    [ $delete = 1 ] && return 0
     [ $refs -gt 0 ] && [ $kept = 0 ] && return 0
-    push_urls "$remote" | grep -Eiq "$fork_re" && echo "$fork_push"
+    grep -Eiq "$fork_re" <<<"$urls" && echo "$fork_push"
     return 0
   fi
   # gh: `gh pr create|new` and the REST fallback `gh api repos/dashpay/platform/pulls`.
@@ -158,7 +180,7 @@ cd_re='^[[:space:]({]*(cd|pushd)([[:space:]]+([^[:space:]]+))?([[:space:]]|$)'
 while IFS= read -r seg; do
   has() { printf '%s' "$seg" | grep -Eiq -e "$1"; }
   reason=""
-  # Follow `cd` so rule 3 inspects the checkout the command actually runs in.
+  # Follow `cd` so rules 3 and 4 inspect the checkout the command actually runs in.
   if [[ $seg =~ $cd_re ]]; then
     chdir "${BASH_REMATCH[3]:-$HOME}"
   fi
@@ -174,7 +196,7 @@ while IFS= read -r seg; do
        has "${lead}(unset|env)${args}[[:space:]]+(-u[[:space:]]*|--unset=?)?${cfgvar}${end}"; then
     reason=$signing
   elif [[ $seg =~ $gh_re ]]; then
-    reason=$(platform_fork_reason)
+    reason=$(remote_reason)
   fi
   if [ -n "$reason" ]; then printf 'Blocked: %s\n' "$reason" >&2; exit 2; fi
 done <<<"$segs"
