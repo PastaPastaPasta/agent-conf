@@ -36,6 +36,10 @@ These paths are generated or symlinked from sync-owned copies (`~/.local/share/a
    ~/workspace/agent-conf/bin/agent-config status
    ```
 
+## Claude Code permission baseline
+
+`~/.claude/settings.json` is not synced, but the permission deny rules and `autoMode` block that every host shares live in the private overlay at `claude/scripts/claude-settings-baseline.json`. After changing it, push, then on every agent host run `agent-config sync` followed by `~/.claude/scripts/claude-settings-apply.sh`: it merges the baseline into that host's `settings.json` and keeps a backup (`--check` only reports drift). It only adds deny rules, so remove a retired rule from each host by hand. Deny rules and hooks apply in every permission mode, so a rule that must hold goes there, not in an allow list or `autoMode`.
+
 ## Guardrails
 
 - Never put secrets in memory, overlay, or skills.
