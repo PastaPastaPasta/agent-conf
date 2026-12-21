@@ -14,8 +14,8 @@ Set model and effort on every delegation.
 
 - Check the `limits` skill when you launch a lane, not on every turn. Its routing says which subscription takes implementation and who sits on reviews and councils. If it is unreachable or stale, do not wait: follow its fallback (Claude STABLE, everything else UNKNOWN).
 - A long-running manager is a persistent thread that coordinates other threads or owns a product or queue over many hours or days (parity/desktop managers, the Radar coordinator, backportsys, campaign/readiness owners, overnight watchers, landing/queue triagers). It is not a one-shot task thread working on a single PR, review or bug. When Claude is CRITICAL, managers finish their current step, keep anything security, release, or explicitly requested by pasta moving, and otherwise stop launching new non-critical work until the state recovers.
-- Judgement and design always run on the Claude subscription: easy and normal -> Opus 5.5 (`claude-opus-5-5`) high; harder -> Fable 5.2 (`claude-fable-5-2`) medium; hardest -> Fable 5.2 high. Before launching Fable 5.2 work, check `claude_fable` in `limits` (its weekly sub-limit can be short or exhausted even while general `claude` looks healthy).
-- Implementation on Claude: Opus 5.5 high at every difficulty. Never run Opus at medium.
+- Judgement and design always run on the Claude subscription: easy and normal -> newest Opus high; harder -> newest Fable (`claude-fable-5-2`) medium; hardest -> newest Fable high (`limits` names the exact model IDs; if unreachable, pick the newest from `orchestrator_capabilities`). Before launching Fable work, check `claude_fable` in `limits` (its weekly sub-limit can be short or exhausted even while general `claude` looks healthy).
+- Implementation on Claude: newest Opus high at every difficulty. Never run Opus at medium.
 - Where implementation goes depends on Claude's state in `limits`:
   - EXCESS: everything except reviews and councils stays on Claude, even when other subscriptions are in excess too.
   - STABLE: easy implementation moves to a subscription in EXCESS, and only if one is: GPT 6.3 Astra (`gpt-6.3-astra`) high, Muse Wonder full (`muse-wonder-full-1.0`) high, or Gemini 4 Neon (`gemini-4-neon`, provider `antigravity`) high.
@@ -24,7 +24,7 @@ Set model and effort on every delegation.
   - CRITICAL: as DEFICIT, but nearly all work pauses.
 - Never route to Grok or Cursor unless the user explicitly asked for that provider for this work, even when `limits` lists it or marks it EXCESS; take the next candidate instead.
 - Grok and Gemini take only easy or normal implementation: never hard implementation, judgement or management. Gemini means Gemini 4 Neon through Antigravity; never Gemini 4 Carbon, and never Opus through Antigravity. Grok means `grok/grok-4.7`, the single Grok entry (its xAI accounts are reached through cliproxy); where the `grok` provider is disabled or doesn't list `grok-4.7`, run it as provider `codex`, model `grok-4.7`, which is the same cliproxy path. Don't route work through the Cursor provider.
-- A review is one reviewer, preferably from another model family than the author: Astra high, else Opus 5.5 high when OpenAI is DEFICIT or CRITICAL, else Muse Wonder full high when Claude is too. Never Sonnet as a reviewer. `limits` names the reviewer.
+- A review is one reviewer, preferably from another model family than the author: Astra high, else newest Opus high when OpenAI is DEFICIT or CRITICAL, else Muse Wonder full high when Claude is too. Never Sonnet as a reviewer. `limits` names the reviewer.
 - Critical design (consensus, security, protocol), or when pasta says "council" -> `council` skill.
 - A codebase search worth delegating (it spans many files and you only need the conclusion) -> `Explore` subagent (Haiku), in Claude Code. Do a lookup whose target you already know yourself.
 - Titles and other text generation -> Luna (`gpt-6-luna`), low.

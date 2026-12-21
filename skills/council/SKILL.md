@@ -11,7 +11,7 @@ Check the `limits` skill, call `orchestrator_capabilities`, then start the three
 
 | Seat | Provider | Model | Options |
 | --- | --- | --- | --- |
-| Opus | `claudeAgent` | `claude-opus-5-5` | `effort: high` |
+| Opus | `claudeAgent` | newest Opus (`limits` / `orchestrator_capabilities`) | `effort: high` |
 | Astra | `codex` | `gpt-6.3-astra` | `reasoningEffort: high` |
 | Muse | `muse` | `muse-wonder-full-1.0` | `effort: high` |
 
