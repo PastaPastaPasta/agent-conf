@@ -42,4 +42,31 @@ with tempfile.TemporaryDirectory(prefix="pre-push-test-") as directory:
     assert git(repo, "rev-parse", "HEAD") == tip, "hook tests changed the pushed branch"
     assert git(repo, "config", "--local", "--list") == config, "hook tests changed repository config"
     assert result.returncode == 0, result.stdout + result.stderr
-print("pre-push: inherited Git environment cleared; repository preserved")
+
+    def push(name, text):
+        """Commit one file and run the hook on that commit alone, as a push to an existing branch."""
+        before = git(repo, "rev-parse", "HEAD")
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text)
+        git(repo, "add", name)
+        git(repo, "commit", "-qm", name)
+        after = git(repo, "rev-parse", "HEAD")
+        return subprocess.run(["bash", str(HOOK)], cwd=repo, env=ENV, capture_output=True, text=True,
+                              input=f"refs/heads/fix/test {after} refs/heads/fix/test {before}\n")
+
+    assert push("skills/a/SKILL.md", "clean\n").returncode == 0, "a repo without the marker check still pushes"
+    assert push("tests/test_private_markers.py",
+                "import pathlib, sys\nsys.exit('MARKER' in pathlib.Path('skills/a/SKILL.md').read_text())\n").returncode == 0
+    clean = push("instructions/CLAUDE.md", "rules\n")
+    assert clean.returncode == 0 and "test_private_markers" in clean.stdout and "test_env" not in clean.stdout, clean.stdout
+    assert push("skills/a/SKILL.md", "MARKER\n").returncode == 1, "a skill-only push must run the marker check"
+    assert push("skills/a/SKILL.md", "clean again\n").returncode == 0
+    before = git(repo, "rev-parse", "HEAD")
+    (repo / "tests/test_private_markers.py").write_text("print('no skill needed')\n")
+    git(repo, "add", "tests/test_private_markers.py")
+    git(repo, "rm", "-rq", "skills/a")
+    git(repo, "commit", "-qm", "remove a skill")
+    removed = subprocess.run(["bash", str(HOOK)], cwd=repo, env=ENV, capture_output=True, text=True,
+                             input=f"refs/heads/fix/test {git(repo, 'rev-parse', 'HEAD')} refs/heads/fix/test {before}\n")
+    assert removed.returncode == 0 and "test_private_markers" in removed.stdout, "pushing a skill's removal must work"
+print("pre-push: inherited Git environment cleared; repository preserved; private markers checked on every push")

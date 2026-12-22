@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run the tests of every skill touched by the pushed commits, and tests/ when bin/, tests/, opencode/ or claude/scripts/ change.
+# Run the private-marker check on every push, the tests of every skill touched by the pushed commits, and tests/ when
+# bin/, tests/, opencode/ or claude/scripts/ change.
 set -euo pipefail
 changed=""
 while read -r _ local_sha _ remote_sha; do
@@ -13,9 +14,10 @@ for m in skills.json hosts.json; do   # a broken manifest would uninstall skills
 done
 dirs=$(sed -nE 's#^skills/([^/]+)/.*#skills/\1#p' <<<"$changed" | sort -u)
 grep -qE '^(bin|tests|opencode|claude/scripts)/' <<<"$changed" && dirs+=" tests"
-[[ -z ${dirs// /} ]] && exit 0                                               # GNU find with no path would search .
+tests=$(ls tests/test_private_markers.py 2>/dev/null || true)
+[[ -n ${dirs// /} ]] && tests+=$'\n'$(find $dirs -name 'test_*.py' -not -path '*/node_modules/*' 2>/dev/null || true)   # GNU find with no path would search .
 status=0
-for t in $(find $dirs -name 'test_*.py' -not -path '*/node_modules/*' 2>/dev/null); do
+for t in $(sort -u <<<"$tests"); do
   echo "pre-push: $t"
   # Tests create their own repositories; inherited GIT_DIR must not redirect their git commands.
   out=$(unset $(git rev-parse --local-env-vars) && python3 -I "$t" 2>&1) || { printf '%s\n' "$out"; status=1; }
