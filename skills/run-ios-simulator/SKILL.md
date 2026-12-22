@@ -54,6 +54,13 @@ Outside T3 Code (or when explicitly running headless `simctl` scripts), `scripts
 
 6. For before/after evidence, record the revision, simulator UDID/name, fixture source, app bundle identifier, build log, screenshot, and any injected local-only resources. Do not claim behavior from filename or build success alone.
 
+## Known traps
+
+- `pod install` or `expo prebuild` failing with `Unicode Normalization not appropriate for ASCII-8BIT`: set `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8`.
+- agent-device snapshots can miss a full-screen React Native modal and describe the screen under it. Trust the screenshot.
+- agent-device can't send Cmd or Ctrl combinations. Use a throwaway XCUITest with `typeKey("\n", modifierFlags: .command)`; `XCUIKeyboardKey.return` is not delivered.
+- `device_list` leaves out simulators that have never been booted. Boot a new one once with `xcrun simctl boot <udid>`, then list again and use the device tools from there. This is the one exception to the rule above.
+
 ## DashWallet example
 
 DashWallet requires local service plists and CloudKit entitlements at launch. Copy the six `*-Info.plist` resources from a known-working `dashpay.app` into `DashWallet/` through the script, and allow Xcode's normal simulator signing:

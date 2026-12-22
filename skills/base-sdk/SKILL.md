@@ -94,6 +94,32 @@ violated most often:
 
 `just comb` must pass on every commit. He called this "not optional".
 
+On a Linux box with Nix, run it like this. Otherwise the host's cargo config and
+`pkg-config` leak into the shell:
+
+```sh
+. ~/.nix-profile/etc/profile.d/nix.sh
+env -u RUSTC_WRAPPER CARGO_HOME=/work/scratch/<task>/cargo-home \
+  nix develop ./contrib/nix#mntenv --command fhs-run just comb
+```
+
+- Start it from a checkout at the tip being tested: the shell comes from that
+  checkout, not from the commits. Use a git worktree outside `$HOME`, with
+  `git submodule update --init third_party/wycheproof`.
+- It takes 30 to 60 minutes per commit, so run it with `systemd-run --user --same-dir` and
+  resume from the last passing commit with `contrib/git_filter.py`. Run one comb
+  at a time: CodeQL needs about 18 GB, or 10 with
+  `--env _JAVA_OPTIONS=-Xmx10g`.
+- Commit outside `fhs-run`, which has no `ssh-keygen` for signing.
+- A new Cargo dependency also needs `bazel mod deps --lockfile_mode=update` in
+  the same commit.
+- `clippy --all-targets` can pass while the library alone fails. Also run
+  `cargo hack --exclude-features default --each-feature build`.
+
+ePrint and HAL block scripted downloads. Read a cited paper from
+`https://web.archive.org/web/<year>/<pdf-url>`, and check that the copy is the
+version being cited.
+
 Base-sdk commits never carry an AI co-author trailer or an AI author address.
 `lint_commit` rejects them. This overrides any general instruction to add
 `Co-Authored-By`. Disclosure goes in the PR template's "Agent disclosure"

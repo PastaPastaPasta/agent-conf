@@ -34,7 +34,7 @@ Local fleet reference (always trust live metrics over this table):
 | --- | --- | --- |
 | `laptop` | macOS arm64, 14 cores, 48 GB | Interactive workstation; macOS/iOS work |
 | `studio` | macOS arm64, 16 cores, 64 GB | Shared with CI runners, Xcode builds, and disk/CPU pressure |
-| `agentbox` | Ubuntu x86_64 VM, 48 vCPU, 200 GiB | Often runs at high load (50–190) from concurrent threads; `/tmp` is RAM-quotaed |
+| `agentbox` | Ubuntu x86_64 VM, 48 vCPU, 128–200 GiB (balloons) | Often runs at high load (50–190) from concurrent threads; `/tmp` is RAM-quotaed |
 | `strixbox` | Ubuntu x86_64 container, 32 Zen 5 threads | Shared RAM with GPU/host (`memory.max` cgroup cap, may drop during GPU runs); `cpu.weight=80` (yields to desktop/GPU/CI) |
 
 ## 2. Pick the right target
@@ -72,8 +72,13 @@ fbox new --os windows --type large --ttl 3600
 fbox new --os macos --type large --ttl 3600
 ```
 
+- `--ttl` is in seconds on every backend. The boat.dev fallback caps it at 1 h; use `fbox extend <id> --hours N`, or set `FBOX_BOAT_TTL_OK=1` when creating.
+- Pass `--arch x86_64` for Node, Playwright and Docker jobs. Without it a job can land on the arm64 Mac Studio, whose image has no Node.
+- A fresh Linux sandbox is a bare Ubuntu: check `cargo`, `clang` and `protoc --version` first. Install Rust with rustup and `build-essential clang` with apt. Dash Rust builds can't parse apt's protoc 3.21; use an upstream release (29 or later), or the repo's own install script.
+- For Docker bind mounts, create nested mount points such as `node_modules` first, or Docker creates them owned by root.
+- When a task explicitly requires boat.dev, use `FBOX_CLOUD_OK=1 fbox new --cloud …` (still capped at `large`).
 - `fbox exec`, `fbox scp`, `fbox extend`, `fbox snapshot`, `fbox list --all`, and `fbox delete` transparently handle **both** local (`fbx_*`) and Boat.dev (`bx_*`) IDs.
-- Pass `--local-only` to fail instead of spilling to `boat.dev`, or `--cloud` to force `boat.dev` directly (still capped at `large`).
+- Pass `--local-only` to fail instead of spilling to `boat.dev`.
 - Always tear down sandboxes (`fbox delete <id>`) when finished so RAM/slots return immediately to CI and other agents.
 
 ---
@@ -134,7 +139,7 @@ boat scp --recursive ./repo "$SANDBOX_ID":/home/user/repo
 boat exec "$SANDBOX_ID" --cwd repo --timeout 600 --stream -- cargo build --release
 ```
 
-For long-running fuzzers or soak tests, run detached so network hiccups don't kill the job:
+For anything longer than a few minutes, run detached. A `nohup … &` inside a plain `boat exec` dies with the session:
 
 ```bash
 boat exec "$SANDBOX_ID" --cwd repo --detach -- ./fuzz-target -max_total_time=1800 corpus/
@@ -142,6 +147,8 @@ boat exec "$SANDBOX_ID" --status <pid>
 boat exec "$SANDBOX_ID" --attach <pid>
 boat exec "$SANDBOX_ID" --kill <pid>
 ```
+
+Avoid broad `pkill -f` patterns: they can hit Boat's own agent and make the box unreachable. A box found `stopped` early comes back with `boat resume`.
 
 Auto-stop is **not** an idle timer (`boat exec`/SSH do not push it back). Extend explicitly if needed:
 
