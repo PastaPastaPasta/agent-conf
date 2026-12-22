@@ -42,7 +42,7 @@ Local fleet reference (always trust live metrics over this table):
 | Target | Use it for | Do NOT use it for |
 | --- | --- | --- |
 | **Local host** | Routine edits, fast incremental compiles, targeted tests/linters, macOS/Xcode/iOS Simulator, local GPU work — whenever headroom is healthy. | Heavy jobs when the host is already bottlenecked; reproducible wall-clock/disk benchmarks on noisy shared boxes. |
-| **Local fleet (`fbox` CLI)** | **Default for ALL overflow/burst compute (Linux, Windows, macOS):** routes automatically to the fastest local host with headroom (`strix` → `mac-studio` → `r730` → `ripper` WoL), shares host RAM FCFS with CI, allows local `xlarge` (16 vCPU / 32 GB) for free, and **falls back to `boat.dev` (capped at `large`) automatically** only when every compatible local host is saturated. | Reproducible wall-clock/disk benchmarks (use a dedicated-CPU DO droplet). |
+| **Local fleet (`fbox` CLI)** | **Default for ALL overflow/burst compute (Linux, Windows, macOS):** routes automatically to the fastest local host with headroom (`strix` → `mac-studio` → `r730` → `ripper` WoL), borrows the host RAM CI isn't using, allows local `xlarge` (16 vCPU / 32 GB) for free, and **falls back to `boat.dev` (capped at `large`) automatically** only when every compatible local host is saturated. | Reproducible wall-clock/disk benchmarks (use a dedicated-CPU DO droplet). |
 | **Boat.dev (`boat` CLI direct)** | Automatic overflow behind `fbox` (or explicit `--cloud` when you specifically need off-LAN cloud isolation). Fast boot, cheap (`$0.018–$0.072/h`), auto-expiring `--ttl`. | **Never use `xlarge`** (`$0.20/h`, banned — `fbox` automatically caps Boat.dev fallback at `large`); never use `boat` directly before checking `fbox status` / trying `fbox`; macOS/Windows; reproducible benchmarks. |
 | **DigitalOcean droplet** (`doctl`) | **1. Reproducible benchmarks** (short-lived dedicated-CPU Premium NVMe droplets).<br>**2. Heavy Linux jobs exceeding local headroom and Boat's `large` (8 vCPU / 16 GB) ceiling.**<br>**3. Always-on / public services** (only with explicit user approval). | Routine burst builds/fuzzers that fit on `fbox` or Boat.dev. |
 
@@ -72,6 +72,8 @@ fbox new --os windows --type large --ttl 3600
 fbox new --os macos --type large --ttl 3600
 ```
 
+- **CI comes first.** When CI jobs are queued and a host is short of memory, its longest-running Linux sandboxes are stopped after 10 to 16 minutes' notice, and their files are lost. `fbox list`, `fbox status` and every `fbox exec` reply show the notice. A blocking `fbox exec` shows it only when it returns, so run long jobs with `--detach`, poll with `--status`, and copy results out as you go.
+- A local sandbox lasts at most 4 h in total, extensions included. Split longer work, or save it with `fbox snapshot` and start again with `--from`.
 - `--ttl` is in seconds on every backend. The boat.dev fallback caps it at 1 h; use `fbox extend <id> --hours N`, or set `FBOX_BOAT_TTL_OK=1` when creating.
 - Pass `--arch x86_64` for Node, Playwright and Docker jobs. Without it a job can land on the arm64 Mac Studio, whose image has no Node.
 - A fresh Linux sandbox is a bare Ubuntu: check `cargo`, `clang` and `protoc --version` first. Install Rust with rustup and `build-essential clang` with apt. Dash Rust builds can't parse apt's protoc 3.21; use an upstream release (29 or later), or the repo's own install script.
