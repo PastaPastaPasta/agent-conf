@@ -64,6 +64,9 @@ Only the thread that owns the PR watches it. Delegated children never call
   thread when it matters.
 - **Cancelled checks are reported as failed.** Cancelled is usually a
   superseded run or a deliberate trim (`~/.claude/ci-trim`), not a failure.
+- **A failed check from an older head.** `ci_logs` reads only the current head.
+  Read the job in the wake's link by its ID:
+  `gh run view --repo <R> --job <id> --log-failed`.
 - **Gate edits are not settled.** thepastaclaw edits one gate comment in place
   (`<!-- thepastaclaw-gate v1 -->`); a wake can land on an in-progress edit.
   Trust the gate only when its line names the current head commit and says the
