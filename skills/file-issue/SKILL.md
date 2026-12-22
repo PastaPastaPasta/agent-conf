@@ -10,6 +10,8 @@ file (`$TMPDIR/pr-body.md`) was shared across sessions. `$TMPDIR` also differs
 inside and outside the sandbox. Issues have the same trap.
 
 - Search for an existing issue first (`gh issue list --search <terms> --state all`).
+  Pass `--repo <owner>/<repo>` to every `gh issue` command when the issue isn't
+  for the current checkout's repo.
 - Write the body to a unique absolute path naming the repo and topic; give
   parallel subagents separate paths. Pass it with `--body-file`.
 - After creating or editing, read the body back (`gh issue view <N> --json body`)

@@ -106,7 +106,7 @@ env -u RUSTC_WRAPPER CARGO_HOME=/work/scratch/<task>/cargo-home \
 - Start it from a checkout at the tip being tested: the shell comes from that
   checkout, not from the commits. Use a git worktree outside `$HOME`, with
   `git submodule update --init third_party/wycheproof`.
-- It takes 30 to 60 minutes per commit, so run it with `systemd-run --user` and
+- It takes 30 to 60 minutes per commit, so run it with `systemd-run --user --same-dir` and
   resume from the last passing commit with `contrib/git_filter.py`. Run one comb
   at a time: CodeQL needs about 18 GB, or 10 with
   `--env _JAVA_OPTIONS=-Xmx10g`.

@@ -74,7 +74,7 @@ fbox new --os macos --type large --ttl 3600
 
 - `--ttl` is in seconds on every backend. The boat.dev fallback caps it at 1 h; use `fbox extend <id> --hours N`, or set `FBOX_BOAT_TTL_OK=1` when creating.
 - Pass `--arch x86_64` for Node, Playwright and Docker jobs. Without it a job can land on the arm64 Mac Studio, whose image has no Node.
-- A fresh sandbox is a bare Ubuntu: check `cargo`, `clang` and `protoc --version` first. Install Rust with rustup and `build-essential clang` with apt. Dash Rust builds can't parse apt's protoc 3.21; use an upstream release (29 or later), or the repo's own install script.
+- A fresh Linux sandbox is a bare Ubuntu: check `cargo`, `clang` and `protoc --version` first. Install Rust with rustup and `build-essential clang` with apt. Dash Rust builds can't parse apt's protoc 3.21; use an upstream release (29 or later), or the repo's own install script.
 - For Docker bind mounts, create nested mount points such as `node_modules` first, or Docker creates them owned by root.
 - When a task explicitly requires boat.dev, use `FBOX_CLOUD_OK=1 fbox new --cloud …` (still capped at `large`).
 - `fbox exec`, `fbox scp`, `fbox extend`, `fbox snapshot`, `fbox list --all`, and `fbox delete` transparently handle **both** local (`fbx_*`) and Boat.dev (`bx_*`) IDs.

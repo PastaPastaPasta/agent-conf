@@ -7,7 +7,7 @@ description: File a concise PR that leads with the problem, routed to the right 
 
 ## Before filing
 
-- Check whether a PR for this branch already exists (`gh pr list --head <branch> --state all`).
+- Check whether a PR for this branch already exists (`gh pr list --repo <owner>/<repo> --head <branch> --state all`).
   If one is open, update it instead of opening another.
 - Review the diff locally against the real base. Its contents must match the
   goal, with nothing unrelated staged.
@@ -138,7 +138,7 @@ file (`$TMPDIR/pr-body.md`) was shared across sessions; `$TMPDIR` also differs
 inside and outside the sandbox. Write the body to a unique absolute path naming
 the repo and branch, give parallel subagents separate paths, and pass it with
 `--body-file`. After creating or editing a PR, read the body back with
-`gh pr view <N> --json body` and fix any mismatch before doing anything else.
+`gh pr view <N> --repo <owner>/<repo> --json body` and fix any mismatch before doing anything else.
 
 ## UI proof
 

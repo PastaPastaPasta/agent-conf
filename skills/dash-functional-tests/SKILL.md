@@ -58,6 +58,6 @@ With datadirs on a RAM disk the limit becomes CPU and RAM rather than disk. `-j3
 
 ## When a test still fails
 
-If it says `Unable to connect to dashd`, check whether something else holds the port: `ss -ltnp` on Linux, `lsof -nP -iTCP -sTCP:LISTEN` on macOS. The runner uses 11000 to 41000 (`TEST_RUNNER_PORT_MIN` moves the start), and dashmate containers publish ports in that range, so the same test can fail in every full run. Running the test alone gives it other ports; don't stop a container you didn't start.
+If it says `Unable to connect to dashd`, check whether something else holds the port: `ss -ltnp` on Linux, `lsof -nP -iTCP -sTCP:LISTEN` on macOS. The runner uses 11000 to 41000 (`TEST_RUNNER_PORT_MIN` moves the start), and dashmate containers publish ports in that range, so the same test can fail in every full run. Running the test alone usually gives it other ports, and running its file directly lets you pick them with `--portseed`; don't stop a container you didn't start.
 
 Rerun it alone through the helper before calling it real. If it passes alone but fails in the parallel run, look for a deadline that depends on load (a short `assert_debug_log` timeout, or one huge `generate` RPC call) rather than a bug in the change under test.
