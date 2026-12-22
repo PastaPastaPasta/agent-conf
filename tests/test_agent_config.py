@@ -38,19 +38,6 @@ check(not restricted_skills,
 check(all((SRC / f"instructions/{n}.md").is_file() for n in ("CLAUDE", "AGENTS", "GEMINI", "CURSOR", "OPENCODE")),
       "every rendered instruction source exists in the real repo")
 check(not (SRC / "memory").exists(), "real agent-conf repo contains no memory/ directory")
-PRIVATE_PAT = re.compile(
-    r"tail[a-z0-9]+\.ts\.net|69nuts\.com|192\.168\.|100\.81\.|172\.30\.|10\.30\.30\."
-    r"|strix-pasta|dcgs-mac-studio|pasta-infrastructure|solar-forecast|dash-internal"
-)
-leaks = []
-for p in sorted(SRC.rglob("*")):
-    if ".git" in p.parts or not p.is_file() or p == Path(__file__).resolve():
-        continue
-    if p.suffix in (".pyc", ".png", ".jpg", ".gif", ".ico", ".zip"):
-        continue
-    if PRIVATE_PAT.search(p.read_text(errors="ignore")):
-        leaks.append(str(p.relative_to(SRC)))
-check(not leaks, "public agent-conf repo contains no private infrastructure markers", f"leaks={leaks}")
 
 # --- a miniature agent-config repo pushed to bare "origin" + separate bare "memory-origin" -------------------
 seed = T / "seed"

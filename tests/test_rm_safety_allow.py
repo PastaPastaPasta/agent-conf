@@ -2,8 +2,18 @@
 nothing, or a deny when the command has a delete). EXACT cases tell a deny from a prompt."""
 import atexit, json, os, pathlib, shutil, subprocess, sys, tempfile
 
-REPO = pathlib.Path(__file__).resolve().parent.parent
-HOOK = REPO / "claude/scripts/rm-safety-allow.py"
+SRC = pathlib.Path(__file__).resolve().parent.parent
+HOOK = SRC / "claude/scripts/rm-safety-allow.py"
+# The session cwd most cases assume: a repo in ~/workspace, whatever directory this checkout is in.
+WORKSPACE = pathlib.Path.home() / "workspace"
+made_workspace = not WORKSPACE.exists()
+WORKSPACE.mkdir(exist_ok=True)
+REPO = pathlib.Path(tempfile.mkdtemp(prefix="rm-safety-test-", dir=WORKSPACE))
+if made_workspace:
+    atexit.register(lambda: WORKSPACE.rmdir() if not any(WORKSPACE.iterdir()) else None)
+atexit.register(shutil.rmtree, REPO, ignore_errors=True)
+(REPO / ".git").mkdir()
+(REPO / "README.md").write_text("fixture\n")
 HOME = str(pathlib.Path.home())
 ENV = {k: v for k, v in os.environ.items() if k not in ("CDPATH", "GIT_DIR", "GIT_WORK_TREE")} | {"TMPDIR": "/tmp"}
 NX = "/tmp/rm-safety-test-missing"  # a scratch dir that doesn't exist
