@@ -55,6 +55,9 @@ rather than falling back to the fork. After filing, `gh pr view <N> --json isCro
 must be `false`. A fork PR can't be retargeted: push the branch to dashpay, open
 a replacement with the same body, and close the fork PR with a link to it.
 
+Run platform-wallet tests with `RUST_MIN_STACK=4194304`, as CI does; they
+overflow the default test-thread stack.
+
 `git-guard.sh` blocks pushes to PastaPastaPasta/platform and `gh pr create` /
 `gh api …/pulls` with a fork head.
 Its `PLATFORM_FORK_OK=1` override is only for branches meant to stay on the fork
@@ -91,10 +94,16 @@ changes:
 > ✅ My "new worktree" default was ignored when starting new threads on existing
 > worktrees. Super unintuitive. Now your preferences always apply.
 
-- Use the repo's PR template when it has one (`.github/PULL_REQUEST_TEMPLATE.md`);
-  fill its sections and delete its helper text. Read it from the base branch
-  as it is now, every time you write a PR body:
-  `gh api "repos/<owner>/<repo>/contents/.github/PULL_REQUEST_TEMPLATE.md?ref=<base>" --jq .content | base64 -d`.
+- Use the repo's PR template when it has one; fill its sections and delete its
+  helper text. Read it from the base branch as it is now, every time you write
+  a PR body. The file name's case varies between repos, so look it up:
+
+  ```sh
+  T=$(gh api "repos/<owner>/<repo>/git/trees/<base>?recursive=1" \
+    --jq '[.tree[].path | select(test("^(\\.github/|docs/)?pull_request_template\\.md$"; "i"))][0] // empty')
+  [ -z "$T" ] || gh api "repos/<owner>/<repo>/contents/$T?ref=<base>" --jq .content | base64 -d
+  ```
+
   Never write its headings or checklist from memory, from an earlier PR body
   or from a checkout that may be behind: templates change, and a model's
   recall is of an old one (dashpay/dash dropped two checklist lines in
@@ -169,6 +178,12 @@ Commit signing is unaffected.
 Open a real PR, not a draft, so review bots run. If `gh pr create` fails
 because the GraphQL rate limit is used up, use REST:
 `gh api repos/<owner>/<repo>/pulls -f title=... -f head=... -f base=... -F body=@<file>`.
+
+T3's `pull_request_create` only files from a checkout of the thread's own
+project. From a scratch thread, for another repo, or when it refuses a linked
+environment, push the branch and use `gh pr create --repo … --head …`. If it
+says the host accepted the PR but does not list it yet, the PR exists: find it
+with `gh pr list --repo … --head <branch>` instead of filing again.
 
 In T3, call `link_pull_request` with the PR URL. Then start `babysit` unless
 the user opted out: returning the URL is not completion.

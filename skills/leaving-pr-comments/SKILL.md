@@ -32,11 +32,15 @@ Comments posted through the **thepastaclaw** account get no footer: the bot
 account already says it is automated. Text the user asked to post verbatim
 gets no footer either, and neither do PR descriptions or commit messages.
 
-`/self-reviewed` gets no footer. pasta allows agents to post it. The PR Hygiene
-bot (`dashpay/stale_prs_are_bad`) runs `fullmatch` on the stripped body, so the
-comment must be exactly `/self-reviewed` or `/self-reviewed <40-hex head sha>`.
-It also skips edited comments: if one went out with a footer, delete it and
-post a new bare one; don't edit it.
+PR Hygiene slash commands (`dashpay/stale_prs_are_bad`) get no footer: the bot
+matches the whole comment, so a footer makes the command do nothing. pasta
+allows agents to post `/self-reviewed` (exactly that, or
+`/self-reviewed <40-hex head sha>`); post `/skip-bots` only when the user asks.
+The bot also skips edited comments: if one went out with a footer, delete it and
+post a new bare one; don't edit it. Ticking its self-review box through the API
+counts only if the edit changes that one character. `--jq .body` plus
+`-F body=@file` adds a newline and is ignored, so edit the JSON string and send
+it with `gh api -X PATCH … --input -`.
 
 ## Writing
 

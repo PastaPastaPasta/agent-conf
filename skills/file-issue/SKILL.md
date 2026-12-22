@@ -14,6 +14,8 @@ inside and outside the sandbox. Issues have the same trap.
   parallel subagents separate paths. Pass it with `--body-file`.
 - After creating or editing, read the body back (`gh issue view <N> --json body`)
   and fix any mismatch before doing anything else.
+- T3's issue tools only change issues in the thread's own project. For any other
+  repo, use `gh issue create`/`comment`/`close --repo <owner>/<repo>`.
 - Lead with the problem: what happens, what was expected, how to reproduce.
 - No internal review notes (council, scores, review rounds, model names), no
   `@mentions`, and no names of our machines or local paths; see `file-pr`.
