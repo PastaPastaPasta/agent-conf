@@ -39,8 +39,9 @@ optional."
 - At most 5 open PRs, drafts included. [#65]
 - Keep branches rebased on `develop` and free of conflicts with each other.
   When he says rebase, rebase every open PR the same day. [#65, #86, #121]
-- Push the branch to `dashpay/base-sdk` as `pasta/<slug>`. After a stacked PR's
-  base merges, retarget to `develop`. [#101]
+- Push the branch to `PastaPastaPasta/base-sdk` and open the PR from there,
+  never as `pasta/*` on `dashpay/base-sdk`. (kwvg, 2026-12-23) After a stacked
+  PR's base merges, retarget to `develop`. [#101]
 - Delete the branch once the PR merges or closes.
 
 ## 2. Commits
