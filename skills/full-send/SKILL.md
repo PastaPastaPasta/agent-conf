@@ -27,6 +27,7 @@ If they did, everything below applies.
 - **`dashpay/*`**: these merge on other maintainers' ACKs. Act as `full-stop`
   (stop with the PR ready, never merge, never enable auto-merge) unless the
   user's request names that repo and says to merge there.
+  **`dashpay/dash` has no exception:** pasta always merges it personally.
 - Never merge into a production branch the repo keeps apart from its working
   branch; the PR targets the working branch. (yappr has none: `master` is
   its only integration branch.)
