@@ -27,6 +27,7 @@ If they did, everything below applies.
 - **`dashpay/*`**: these merge on other maintainers' ACKs. Act as `full-stop`
   (stop with the PR ready, never merge, never enable auto-merge) unless the
   user's request names that repo and says to merge there.
+  **`dashpay/dash` has no exception:** pasta always merges it personally.
 - Never merge into a production branch the repo keeps apart from its working
   branch; the PR targets the working branch. (yappr has none: `master` is
   its only integration branch.)
@@ -58,7 +59,7 @@ This permission covers testing only. It does not cover the items under
    for yappr, the current `v*-dev` for Platform, `develop` for Dash Core), not
    just GitHub's default.
 2. **Prove it.** Proof for every change in the diff. See "Proof".
-3. **Review it.** Follow the Quality Gates in your global instructions: `code-review-validator`
+3. **Review it.** Follow your global instructions: `code-review-validator`
    for non-trivial changes, plus `code-simplifier` after significant new code.
    Use `sol-loop` only if the user asked for it, and `council` if the user
    asked or `model-choice` requires it (consensus, security or protocol design).
