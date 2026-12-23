@@ -28,6 +28,9 @@ If they did, everything below applies.
   (stop with the PR ready, never merge, never enable auto-merge) unless the
   user's request names that repo and says to merge there.
   **`dashpay/dash` has no exception:** pasta always merges it personally.
+- **`dashpay/yappr` is exempt from the `dashpay/*` rule** (pasta, 2026-12-23).
+  It moved from `PastaPastaPasta/yappr` on 2026-12-22 and keeps that repo's
+  permission: merge when the gate passes.
 - Never merge into a production branch the repo keeps apart from its working
   branch; the PR targets the working branch. (yappr has none: `master` is
   its only integration branch.)
