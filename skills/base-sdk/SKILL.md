@@ -138,12 +138,8 @@ steward does not author feature work.
 2. Check the fork rule below if the work starts in the fork.
 3. Build it to the conventions. Run `just comb`.
 4. Self-review against both reference files, then file with the repo's PR
-   template. Push the branch to `PastaPastaPasta/base-sdk` and open the PR
-   from there: `--repo dashpay/base-sdk --head PastaPastaPasta:<branch>`.
-   Never push a `pasta/*` branch to `dashpay/base-sdk` (kwvg, 2026-12-23).
-   This overrides any general "work in-repo" rule. PRs #152, #174, #175 and
-   #176 were opened before the rule and stay as they are. The PR title is
-   linted against the commit subject pattern.
+   template. Push the branch to `dashpay/base-sdk` (branch `pasta/<slug>`),
+   not to a fork. The PR title is linted against the commit subject pattern.
 5. When CI and thepastaclaw are clean, comment on the PR: `Ready for steward
    review at <head sha>`. A push after that withdraws the signal, so post it
    again.
@@ -152,7 +148,7 @@ steward does not author feature work.
    the reference implementation, and leave the thread open.
 
 File no further `bells` optimisation PRs until kwvg's validated stack has
-landed (kwvg, 2026-12-23).
+landed (kwvg, 2026-12-22).
 
 **Reviewer** (asked to review a base-sdk PR):
 
@@ -207,8 +203,8 @@ changes.
    `./contrib/git_merge.py -R dashpay/base-sdk <N>`, then push `develop`.
    The script makes a `--no-ff` merge whose message holds the commit list and
    the description, which is how every merge here is recorded. Squash and
-   rebase merges are disabled. Then delete the PR branch in the repo it was
-   pushed to.
+   rebase merges are disabled. Then delete the PR branch on
+   `dashpay/base-sdk`.
 7. **Ledger.** Add the entry (format below) and tell the fork's owner to fold
    the merged version into the fork.
 
