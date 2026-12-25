@@ -31,6 +31,9 @@ If they did, everything below applies.
 - **`dashpay/yappr` is exempt from the `dashpay/*` rule** (pasta, 2026-12-23).
   It moved from `PastaPastaPasta/yappr` on 2026-12-22 and keeps that repo's
   permission: merge when the gate passes.
+- **`dashpay/dashpay-desktop` is exempt too** (pasta, 2026-12-25): merge when
+  the gate passes. Files in its `.github/CODEOWNERS` still need the owner's
+  approval, and funds paths the funds review; never bypass either.
 - Never merge into a production branch the repo keeps apart from its working
   branch; the PR targets the working branch. (yappr has none: `master` is
   its only integration branch.)
