@@ -17,6 +17,7 @@
  "code-review-validator": {},
  "code-simplifier": {},
  "council": {},
+ "critical-ci": {},
  "dash-core-security-auditor": {},
  "dash-faucet": {},
  "dash-functional-tests": {},
