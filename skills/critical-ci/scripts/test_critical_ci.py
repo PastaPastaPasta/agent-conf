@@ -25,7 +25,7 @@ def at(minutes_ago):
 
 class GitHub:
     def __init__(self):
-        self.runs, self.jobs, self.prs, self.writes, self.broken = {}, {}, {}, [], set()
+        self.runs, self.jobs, self.prs, self.writes, self.broken, self.lost = {}, {}, {}, [], set(), set()
 
     def pr(self, repo, number, branch, sha):
         self.prs[repo, number] = {"number": number, "state": "open", "head": {"sha": sha, "ref": branch}}
@@ -55,6 +55,7 @@ class GitHub:
             if any(b in path for b in self.broken):
                 raise cc.ApiError("boom")
             self.writes.append((path, body))
+            lost = any(b in path for b in self.lost)
             m = re.search(r"runs/(\d+)/(cancel|force-cancel|rerun)", path)
             if m:
                 run = self.runs[int(m[1])]
@@ -64,6 +65,8 @@ class GitHub:
                     run.update(status="completed", conclusion="cancelled")
                     for j in self.jobs[int(m[1])]:
                         j.update(status="completed")
+            if lost:
+                raise cc.ApiError("timed out")
             return {"html_url": "https://comment"}
         base, _, query = path.partition("?")
         q = dict(x.split("=", 1) for x in query.split("&") if x)
@@ -197,12 +200,27 @@ class Tests(unittest.TestCase):
         self.cli("clear")
         self.assertEqual((self.cancelled(), len(self.comments())), ([2, 3], 1))
 
-    def test_failed_cancel_is_not_recorded(self):
+    def test_failed_cancel_gets_no_comment_and_nothing_to_restore(self):
         self.g.run(2, P, "other", [("rust", "queued", RUST)])
         self.g.broken = {"cancel"}
         self.assertIn("FAILED", self.cli("clear"))
-        self.assertEqual(cc.all_ledgers()[0]["runs"], {})
         self.assertEqual(self.comments(), [])
+        self.assertIn("never cancelled", self.cli("restore"))
+        self.assertEqual((self.code, self.g.writes), (None, []))
+
+    def test_cancel_whose_reply_was_lost_is_still_restored(self):
+        self.g.run(2, P, "other", [("rust", "queued", RUST)])
+        self.g.lost = {"cancel"}
+        self.assertIn("FAILED", self.cli("clear"))
+        self.assertEqual(len(self.comments()), 1)
+        self.cli("restore")
+        self.assertEqual(self.g.runs[2]["run_attempt"], 2)
+
+    def test_release_is_recognised_by_name(self):
+        self.g.run(2, P, "v5.2-dev", [("rust", "queued", RUST)], event="workflow_dispatch", ago=40)
+        self.g.runs[2]["name"] = "Release"
+        self.cli("clear")
+        self.assertEqual(self.cancelled(), [])
 
     def test_other_open_incident_is_protected(self):
         self.g.run(2, P, "other", [("rust", "queued", RUST)])

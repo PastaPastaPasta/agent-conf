@@ -47,7 +47,10 @@ def gh(path, method="GET", body=None):
         raise ApiError(f"{method} {path}: timed out")
     if r.returncode:
         raise ApiError(f"{method} {path}: {(r.stderr or r.stdout).strip()[:300]}")
-    return json.loads(r.stdout) if r.stdout.strip() else {}
+    try:
+        return json.loads(r.stdout) if r.stdout.strip() else {}
+    except ValueError:
+        raise ApiError(f"{method} {path}: reply was not JSON")
 
 
 def pages(path, key=None):
@@ -226,7 +229,7 @@ def classify(repo, run_id, need, waiting, pools):
         return {**item, "pr": find_pr(run), "action": "cancel", "why": "queued PR run"}
     if run["event"] not in BRANCH_EVENTS:
         return {**item, "action": "keep", "why": f"{run['event']} run"}
-    if TAG.match(run["head_branch"] or "") or SHIPS.search(run["path"]):
+    if TAG.match(run["head_branch"] or "") or SHIPS.search(f"{run['path']} {run['name']}"):
         return {**item, "action": "keep", "why": "tag, release or deploy run; ask the user"}
     ahead = any(competes(l, w["labels"], pools) and at < w["since"] for l, at in blocking for w in waiting)
     if ahead:
@@ -315,7 +318,7 @@ def run_links(entries):
 def by_pr(entries):
     out = {}
     for e in entries:
-        if e["pr"] and e["pr"]["open"]:
+        if e["pr"] and e["confirmed"]:
             out.setdefault((e["repo"], e["pr"]["number"]), []).append(e)
     return out
 
@@ -323,24 +326,32 @@ def by_pr(entries):
 def cancel(led, item):
     key = f"{item['repo']}/{item['id']}"
     old = led["runs"].get(key)
-    again = old and old["attempt"] == item["attempt"]
+    again = old and old["attempt"] == item["attempt"] and old["confirmed"]
     if again and time.time() - old["cancelled_at"] < FORCE_AFTER:
         return
     if any(j["status"] == "in_progress" for j in run_jobs(item["repo"], item["id"])):
         print(f"  skipped {item['url']}: a job just started")
         return
     if not again:
-        led["runs"][key] = {**item, "cancelled_at": time.time(), "restored": None}
+        led["runs"][key] = {**item, "cancelled_at": time.time(), "confirmed": False, "restored": None}
         save(led)
     verb = "force-cancel" if again else "cancel"
     try:
         gh(f"/repos/{item['repo']}/actions/runs/{item['id']}/{verb}", "POST")
+        led["runs"][key]["confirmed"] = True
+        save(led)
         print(f"  {verb} sent: {item['url']}")
     except ApiError as e:
         print(f"  FAILED {e}")
-        if not again:
-            del led["runs"][key]
-            save(led)
+
+
+def confirm(led):
+    """A cancel request that failed on our side may still have reached GitHub."""
+    for e in led["runs"].values():
+        if not e["confirmed"] and not e["restored"]:
+            run = gh(f"/repos/{e['repo']}/actions/runs/{e['id']}")
+            e["confirmed"] = run["run_attempt"] == e["attempt"] and run["conclusion"] == "cancelled"
+    save(led)
 
 
 def comment_paused(led, a):
@@ -350,7 +361,7 @@ def comment_paused(led, a):
             continue
         body = (f"**CI paused here: critical CI has priority**\n\n"
                 f"Queued CI on this PR was cancelled to free runners for {led['what']} ({led['url']}). "
-                f"No running job was stopped.\n\n"
+                f"Runs with a job in progress were left alone.\n\n"
                 f"- **Until:** {led['until']}\n"
                 f"- **Cancelled:** {run_links(entries)}\n\n"
                 f"Agents: please start no more CI here (no pushes, reruns or CI-triggering comments) until then; "
@@ -374,6 +385,7 @@ def clear_once(t, a):
     for item in items:
         if item["action"] == "cancel":
             cancel(led, item)
+    confirm(led)
     comment_paused(led, a)
     return runs
 
@@ -408,9 +420,9 @@ def cmd_hold(a):
 def restore_one(e):
     repo, run = e["repo"], gh(f"/repos/{e['repo']}/actions/runs/{e['id']}")
     if run["run_attempt"] != e["attempt"]:
-        return "skipped: already rerun by someone else"
+        return "skipped: already rerun"
     if run["status"] != "completed":
-        return None
+        return None if e["confirmed"] else "skipped: was never cancelled"
     if run["conclusion"] != "cancelled":
         return f"skipped: finished as {run['conclusion']}"
     if e["pr"]:
@@ -438,6 +450,7 @@ def cmd_restore(a):
     led = load(slug)
     if not led:
         sys.exit(f"no incident {slug} on this machine; see `list`, or rerun from the run links in the PR comments")
+    confirm(led)
     failed = False
     for e in led["runs"].values():
         if e["restored"]:

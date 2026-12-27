@@ -27,7 +27,7 @@ python3 -I $S plan --critical URL
 python3 -I $S hold --critical URL --what "…" --until "…" --harness Claude --model <your exact model ID>
 ```
 
-Read the plan before you hold: check that `needs:` lists the right runners and that nothing on the `cancel` lines is itself a release or another priority. `plan` changes nothing; `clear` takes the same arguments as `hold` and makes one pass.
+Read the plan before you hold: check that `needs:` lists the right runners (later stages are guessed from the workflow's recent successful runs) and that nothing on the `cancel` lines is itself a release or another priority. `plan` changes nothing; `clear` takes the same arguments as `hold` and makes one pass.
 
 `hold` makes a pass every 3 minutes, because new pushes and later stages of the critical CI refill the queue. It exits 0 when the critical runs finish and 3 after 110 minutes; on 3, run it again. Run it in the background in a way that survives (your harness's background task, or `systemd-run --user` on Linux) and wait for it to exit.
 
@@ -39,12 +39,12 @@ What a pass does:
 |---|---|
 | Doesn't need a runner the critical CI needs | Left alone |
 | Has a running job | Left alone. GitHub can only cancel whole runs, so a later pass takes it once nothing in it is running |
-| PR run | Cancelled |
+| PR run | Cancelled, even if its workflow name says release: on a PR that is a trial build |
 | `develop`, `master`, `v*-dev` or other branch run (push, schedule, manual) | Cancelled only if it is queued ahead of a critical job that is waiting |
 | Tag, release or deploy run | Left alone; ask the user if it blocks |
 | Merge queue, comment-triggered and other events | Left alone |
 
-GitHub-hosted runners share one org-wide limit across all Ubuntu and Windows labels, and macOS has its own smaller one, so the script treats each group as one pool. Jobs already running are never stopped. If those are what the critical CI is waiting for, tell the user and let them decide.
+GitHub-hosted runners share one org-wide limit across all Ubuntu and Windows labels, and macOS has its own smaller one, so the script treats each group as one pool. Cancelling a run also drops its queued jobs for other runners; they come back with the restore. The script checks for running jobs right before each cancel, so only a job that starts in that instant can be caught. If running jobs are what the critical CI is waiting for, tell the user and let them decide.
 
 The queue comes from https://status.testnet.networks.dash.org (its public view hides private repos, so the script asks GitHub about those). If that page is down, it scans GitHub instead.
 
