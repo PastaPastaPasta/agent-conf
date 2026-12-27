@@ -2,7 +2,8 @@
 # boat-cli-guard: CLI wrapper for `boat` (delegating to the real binary).
 # Enforces the same Boat.dev / fbox guardrails across EVERY harness (Claude, Codex,
 # Antigravity, subagents, bash loops). When `fbox` falls back to boat.dev automatically,
-# it sets FBOX_INTERNAL_BOAT=1 and passes straight through.
+# it sets FBOX_INTERNAL_BOAT=1 and skips the guardrails. `new` and `fork` get project, thread and
+# host labels, so Boat can report cost per thread.
 set -eu
 
 is_self_wrapper() {
@@ -30,8 +31,46 @@ find_real_boat() {
 
 REAL_BOAT=$(find_real_boat)
 
+owner_labels() {
+  local project
+  project=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+  project=${project%/.git}
+  printf 'project=%s\n' "${project##*/}"
+  printf 'thread=%s\n' "${T3CODE_THREAD_ID:-}"
+  printf 'host=%s\n' "$(hostname -s 2>/dev/null || true)"
+}
+
+run_boat() {
+  local arg prev="" sub_at=0 n=0 given=" " count=0 label value
+  for arg in "$@"; do
+    n=$((n + 1))
+    [ "$arg" = "--" ] && break
+    case $prev in
+      --label) given="$given${arg%%=*} "; count=$((count + 1)); prev=""; continue ;;
+      --api-url | --org | --key-file) prev=""; continue ;;
+    esac
+    prev=$arg
+    case $arg in
+      --label=*) arg=${arg#--label=}; given="$given${arg%%=*} "; count=$((count + 1)) ;;
+      -*) ;;
+      *) [ "$sub_at" -ne 0 ] || { sub_at=$n; [ "$arg" = "new" ] || [ "$arg" = "fork" ] || break; } ;;
+    esac
+  done
+  [ "$sub_at" -ne 0 ] || exec "$REAL_BOAT" "$@"
+  case ${!sub_at} in new | fork) ;; *) exec "$REAL_BOAT" "$@" ;; esac
+  local labels=()
+  while IFS= read -r label; do
+    value=$(printf '%s' "${label#*=}" | LC_ALL=C tr -c 'A-Za-z0-9._-' '-' | cut -c1-120)
+    [ -n "$value" ] && [ "$count" -lt 20 ] || continue
+    case $given in *" ${label%%=*} "*) continue ;; esac
+    labels+=(--label "${label%%=*}=$value")
+    count=$((count + 1))
+  done < <(owner_labels)
+  exec "$REAL_BOAT" "${@:1:$sub_at}" ${labels[@]+"${labels[@]}"} "${@:$((sub_at + 1))}"
+}
+
 if [ "${FBOX_INTERNAL_BOAT:-0}" = "1" ]; then
-  exec "$REAL_BOAT" "$@"
+  run_boat "$@"
 fi
 
 sub=""
@@ -99,4 +138,4 @@ if [ "$has_help" -eq 0 ]; then
   esac
 fi
 
-exec "$REAL_BOAT" "$@"
+run_boat "$@"

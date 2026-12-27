@@ -28,6 +28,7 @@ Not managed: `settings.json`, credentials, MCP config, hooks registration, Codex
 - `~/.local/share/agent-config/backup/<time>/`: everything sync replaced or removed in the home folder.
 - `~/.local/share/agent-config/run-sync`: scheduler bootstrap copied outside the repo so a bad commit can't break recovery. Rerun `setup` after changing `scheduler/`.
 - `scheduler/boat-reaper` (+ `.service`/`.timer`): deletes Boat sandboxes stopped for over 48 h, except IDs or names in `~/.config/boat-reaper/allowlist` (must exist; may be empty). It aborts when more than `--max` (default 15) are due. Installed by hand on one always-on host, not by `setup`: copy the two units to `~/.config/systemd/user/`, then `systemctl --user enable --now boat-reaper.timer`. It runs from the live copy, so pushes update it. Log: `~/.local/state/boat-reaper/reaper.log`. Preview with `python3 -I ~/.local/share/agent-config/live/scheduler/boat-reaper --dry-run`.
+- `scheduler/boat-idle-stop` (+ `.service`/`.timer`): every 15 minutes, stops running Boat sandboxes that did nothing for the last hour: CPU samples near zero throughout, no command, agent prompt or SSH connection. A stopped box can be resumed until `boat-reaper` deletes it 48 h later. Boxes without snapshots, labelled `keep=1` or in the `boat-reaper` allowlist are left running; only the allowlist also protects a box from `boat-reaper`. Installed like `boat-reaper`, on the same host; log: `journalctl --user -u boat-idle-stop`. Preview with `--dry-run`.
 
 ## Quick start
 

@@ -137,6 +137,28 @@ def main():
             if r_blk.returncode != 2:
                 print(f"FAIL(dual-install block): {invoked} rc={r_blk.returncode} err={r_blk.stderr!r}")
                 failed += 1
+        # Labels: new and fork get project, thread and host; other commands are passed unchanged
+        repo, work = fake_home / "myproj", fake_home / "worktrees/slug"
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-C", str(repo)]
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        subprocess.run([*git, "worktree", "add", "-q", str(work)], check=True)
+        lab_env = {**env, "T3CODE_THREAD_ID": "mcp:launch:ab/1", "FBOX_INTERNAL_BOAT": "1"}
+        for argv, want, unwanted in [
+            (["new", "--type", "large"], ["new --label project=myproj --label thread=mcp-launch-ab-1 --label host=", "--type large"], []),
+            (["fork", "bx_12345678", "--type", "large"], ["fork --label project=myproj", "bx_12345678 --type large"], []),
+            (["new", "--label", "project=mine"], ["--label project=mine", "thread="], ["project=myproj"]),
+            (["--json", "--org", "new", "new", "--type", "large"], ["REAL_BOAT_RAN --json --org new new --label project=myproj"], []),
+            (["new", "-e", "thread=9"], ["--label thread=mcp-launch-ab-1"], []),
+            (["new", *["--label", "k=v"] * 19], ["--label project=myproj"], ["thread="]),
+            (["run", "--type", "large", "--", "make"], ["REAL_BOAT_RAN run --type large -- make"], ["--label"]),
+            (["exec", "bx_12345678", "--", "new"], ["REAL_BOAT_RAN exec bx_12345678 -- new"], ["--label"]),
+        ]:
+            r = subprocess.run([str(fake_home / ".local/bin/boat"), *argv], env=lab_env, cwd=work, text=True, capture_output=True)
+            if r.returncode or any(w not in r.stdout for w in want) or any(u in r.stdout for u in unwanted):
+                print(f"FAIL(labels): {argv!r} rc={r.returncode} out={r.stdout!r} err={r.stderr!r}")
+                failed += 1
+            total += 1
         # Also test version-skew guard (different bytes in ~/.ascii/bin/boat) + directory in BOAT_REAL_BIN
         (fake_home / ".ascii/bin/boat").write_text("#!/usr/bin/env bash\n# boat-cli-guard v2\necho WRONG_WRAPPER\n")
         (fake_home / ".ascii/bin/boat").chmod(0o755)

@@ -74,6 +74,7 @@ fbox new --os macos --type large --ttl 3600
 
 - **CI comes first.** When CI jobs are queued and a host is short of memory, its longest-running Linux sandboxes are stopped after 10 to 16 minutes' notice, and their files are lost. `fbox list`, `fbox status` and every `fbox exec` reply show the notice. A blocking `fbox exec` shows it only when it returns, so run long jobs with `--detach`, poll with `--status`, and copy results out as you go.
 - A local sandbox lasts at most 4 h in total, extensions included. Split longer work, or save it with `fbox snapshot` and start again with `--from`.
+- `fbox` snapshots are a cache, not storage. Hosts may delete one that goes unused for a few days, or sooner when their disk runs short, so be able to rebuild it. Reuse one name instead of numbering them: each is a full disk image of 10 to 30 GB.
 - `--ttl` is in seconds on every backend. The boat.dev fallback caps it at 1 h; use `fbox extend <id> --hours N`, or set `FBOX_BOAT_TTL_OK=1` when creating.
 - Pass `--arch x86_64` for Node, Playwright and Docker jobs. Without it a job can land on the arm64 Mac Studio, whose image has no Node.
 - A fresh Linux sandbox is a bare Ubuntu: check `cargo`, `clang` and `protoc --version` first. Install Rust with rustup and `build-essential clang` with apt. Dash Rust builds can't parse apt's protoc 3.21; use an upstream release (29 or later), or the repo's own install script.
@@ -172,6 +173,8 @@ for i in 1 2 3 4 5 6; do boat list --all --json | jq -e --arg id "$SANDBOX_ID" '
 - **Auto-stop is not cleanup.** A stopped box (TTL fired, `boat stop`) keeps its disk and snapshot, and Boat's 14-day retention cannot be relied on to delete it (boxes have been seen lingering). Stopping is only for a box you will `boat resume` or `boat fork` soon.
 - Plain `boat list` shows running boxes only, so it hides stopped ones. Always verify with `boat list --all`.
 - `boat run` deletes its sandbox when the command exits, so it needs no teardown; prefer it whenever you don't need the box afterwards. With `--keep`, delete the box yourself once you have pulled files.
+- An idle box bills like a busy one. A job on agentbox stops boxes that show no command, SSH connection or CPU use for an hour. That includes a quiet devnet or soak test nobody polls. `boat resume` brings one back without its processes, until the reaper deletes it 48 h later. If a box must wait quietly, add it to agentbox's `~/.config/boat-reaper/allowlist`, or create it with `boat new --label keep=1` (idle stop only; forks don't inherit it).
+- `boat new` and `boat fork` label each box with its `project`, `thread` and `host` automatically, for cost per thread (`GET /usage?groupBy=label:thread`). `boat run` can't carry labels.
 - To keep an environment past the job, save a named snapshot (`boat snapshot <id> <name>`), then delete the box. A named snapshot survives `boat delete`.
 - A periodic reaper deletes boxes stopped for over 48 hours unless they are allowlisted. It is a backstop, not your teardown.
 

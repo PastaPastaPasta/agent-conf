@@ -1,0 +1,7 @@
+[Unit]
+Description=Stop Boat sandboxes idle for an hour (keep one: label keep=1 or ~/.config/boat-reaper/allowlist)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I %h/.local/share/agent-config/live/scheduler/boat-idle-stop
+TimeoutStartSec=1800

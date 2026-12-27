@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Stop running Boat sandboxes that did nothing for the last hour.
+
+A running box bills the same whether it works or not; a stopped one costs nothing and comes back with
+`boat resume` until boat-reaper deletes it after 48 hours. A box is stopped only when it was up for the
+whole hour, Boat's 30-second CPU samples stayed near zero throughout, no command or program was started
+through Boat, none is still running, no agent prompt is active and nobody is connected over SSH. Anything
+that can't be read counts as busy. Never stopped: boxes without snapshots (a stop would erase them), boxes
+labelled keep=1, and boxes listed by name or ID in the boat-reaper allowlist.
+"""
+import argparse, datetime as dt, importlib.machinery, importlib.util, json, os, sys, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CLI_CONFIGS = ("~/.config/ascii/boat/config.json", "~/Library/Application Support/ascii/boat/config.json")
+SSH_PROCESSES = ("sshd: ", "sshd-session: ")
+QUIET_STATES = ("ready", "idle")
+MAX_SAMPLE_GAP = dt.timedelta(minutes=3)
+
+
+def load_reaper():
+    sys.dont_write_bytecode = True
+    loader = importlib.machinery.SourceFileLoader("boat_reaper", os.path.join(HERE, "boat-reaper"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("boat_reaper", loader))
+    loader.exec_module(module)
+    return module
+
+
+def api_reader():
+    """A function that GETs a Boat API path with the CLI's own login, or returns {} on any error."""
+    paths = [os.environ["BOAT_CONFIG"]] if "BOAT_CONFIG" in os.environ else map(os.path.expanduser, CLI_CONFIGS)
+    configs = []
+    for path in paths:
+        if os.path.exists(path):
+            with open(path) as f:
+                configs.append(json.load(f))
+    config = next(c for c in configs if c.get("token") and c.get("api_url"))
+
+    def get(route):
+        request = urllib.request.Request(config["api_url"] + "/api/v1" + route,
+                                         headers={"Authorization": "Bearer " + config["token"], "User-Agent": "boat-idle-stop"})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.load(response)
+        except (OSError, ValueError):
+            return {}
+    return get
+
+
+def stoppable(box, allow):
+    return (box.get("state") in QUIET_STATES and box.get("snapshots") is True
+            and (box.get("labels") or {}).get("keep") != "1" and not {box.get("id"), box.get("name")} & allow)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--dry-run", action="store_true", help="report every box, stop nothing")
+    ap.add_argument("--max-cpu", type=float, default=2.5,
+                    help="highest one-minute CPU percent, of all vCPUs, that still counts as idle (default 2.5; an empty box uses 1 to 2)")
+    args = ap.parse_args()
+    reaper = load_reaper()
+    hour = dt.timedelta(hours=1)
+
+    def log(msg):
+        print(f"[{'dry-run' if args.dry_run else 'live'}] {msg}", flush=True)
+
+    def why_busy(box_id):
+        now = dt.datetime.now(dt.timezone.utc)
+        box = api(f"/sandboxes/{box_id}?include=awakeSince")
+        box = box.get("sandbox") or box
+        if box.get("id") != box_id or not box.get("awakeSince"):
+            return "box unreadable"
+        if not stoppable(box, allow):
+            return "not stoppable"
+        if reaper.parse_time(box["awakeSince"]) > now - hour:
+            return "started within the hour"
+
+        series = api(f"/sandboxes/{box_id}/metrics?range=1h").get("series") or []
+        times = [dt.datetime.fromtimestamp(p["ts"] / 1000, dt.timezone.utc) for p in series]
+        edges = [now - hour, *times, now]
+        if any(b - a > MAX_SAMPLE_GAP for a, b in zip(edges, edges[1:])):
+            return "CPU samples missing"
+        peak = max(p["cpuPct"] for p in series)
+        if peak > args.max_cpu:
+            return f"CPU up to {peak:.0f}%"
+
+        known = set()
+        for mode in ("sync", "stream", "detached", "process"):
+            code, history, _ = reaper.boat(binary, "history", box_id, "--mode", mode, "--limit", "100")
+            if code or "commands" not in history:
+                return "history unreadable"
+            for c in history["commands"]:
+                if reaper.parse_time(c.get("finishedAt") or c["startedAt"]) > now - hour:
+                    return "command within the hour"
+                if not c.get("finishedAt") and mode != "process":
+                    return "command running"
+                known.add(c.get("commandId"))
+
+        code, ps, _ = reaper.boat(binary, "ps", box_id)
+        processes = ps.get("processes") or []
+        if code or ps.get("live") is not True or not processes or ps.get("total", 0) > len(processes):
+            return "processes unreadable"
+        for p in processes:
+            command = p.get("command") or ""
+            if command.startswith(SSH_PROCESSES) and "[listener]" not in command:
+                return "SSH connection"
+            if p.get("commandId") and p["commandId"] not in known:
+                return "command running"
+        return None
+
+    try:
+        allow = reaper.load_allowlist(os.environ.get("BOAT_REAPER_ALLOWLIST", reaper.DEFAULT_ALLOWLIST))
+        api = api_reader()
+    except (OSError, ValueError, StopIteration) as e:
+        log(f"abort: allowlist or Boat login unreadable ({e!r})")
+        return 2
+    binary = reaper.find_boat()
+    code, listing, err = reaper.boat(binary, "list", "--filter", "r")
+    if code or "sandboxes" not in listing:
+        log(f"abort: boat list failed (exit {code}): {err or listing}")
+        return 1
+
+    idle = stopped = failures = 0
+    for box in listing["sandboxes"]:
+        box_id, label = box.get("id") or "", f"{box.get('id')} {box.get('name') or '-'}"
+        if not reaper.BOX_ID.match(box_id):
+            continue
+        reason = why_busy(box_id)
+        if reason:
+            if args.dry_run:
+                log(f"keep: {label}: {reason}")
+            continue
+        idle += 1
+        if args.dry_run:
+            log(f"would stop: {label}")
+            continue
+        code, result, err = reaper.boat(binary, "stop", box_id)
+        failures += bool(code)
+        stopped += not code
+        log(f"stop failed: {label}: exit {code} {err or result}" if code else f"stopped: {label}")
+    log(f"done: {len(listing['sandboxes'])} running, {idle} idle, {stopped} stopped, {failures} failed")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
