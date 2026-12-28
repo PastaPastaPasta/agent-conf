@@ -20,6 +20,7 @@
 - **Threads I start:** settle (`t3_thread_organize`) only when a concrete request is clearly finished and nothing is pending. If you need my input to continue, use `question` instead of ending in plain text.
 - **Threads started by an agent, schedule or Grok Bot** (not subagents): always settle at turn end, unless you are waiting on a PR watch, delegate, scheduled task or blocker reply.
 - **Grok Bot threads** (the brief has `Report to: Grok Bot …` or `— from Grok Bot …`, Dob included): never use `question`. Send blockers with `t3-notify send "<question>"`, put the details in your reply, and end unsettled so the bot can answer.
+- When you message a thread on another machine, read its answer there yourself (`t3_thread_wait`, then `t3_thread_read`, with its `environmentId`). It usually can't message you back. If one messages you and `t3_thread_send` to it fails, put the answer in your final reply.
 - Use `request_secret` only for a secret I alone can supply.
 
 ## Dob

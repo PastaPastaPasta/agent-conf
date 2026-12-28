@@ -106,10 +106,16 @@ env -u RUSTC_WRAPPER CARGO_HOME=/work/scratch/<task>/cargo-home \
 - Start it from a checkout at the tip being tested: the shell comes from that
   checkout, not from the commits. Use a git worktree outside `$HOME`, with
   `git submodule update --init third_party/wycheproof`.
-- It takes 30 to 60 minutes per commit, so run it with `systemd-run --user --same-dir` and
-  resume from the last passing commit with `contrib/git_filter.py`. Run one comb
-  at a time: CodeQL needs about 18 GB, or 10 with
-  `--env _JAVA_OPTIONS=-Xmx10g`.
+- It takes 30 minutes to 2 hours per commit, so run it with `systemd-run --user --same-dir`.
+  `just comb` already goes through every commit in `develop..HEAD`, so don't wrap
+  it in `contrib/git_filter.py`. To resume after the last passing commit, run the
+  `comb` recipe's own `git_filter.py` line with that commit in place of `develop`
+  and `python3` in place of `{{ python }}`.
+- Run one comb at a time. CodeQL is told to use half the machine's RAM, whatever
+  the unit's `MemoryMax`, and `_JAVA_OPTIONS` doesn't stop it. On a big machine,
+  put a `codeql` wrapper first on the PATH inside `fhs-run` that turns
+  `--ram=<n>` into `--ram=24576` and passes the rest on. The whole unit then
+  peaked at about 17 GB.
 - Commit outside `fhs-run`, which has no `ssh-keygen` for signing.
 - A new Cargo dependency also needs `bazel mod deps --lockfile_mode=update` in
   the same commit.

@@ -37,6 +37,11 @@ If they did, everything below applies.
   it to that thread and watch until it merges. Never post the status yourself.
   Files in its `.github/CODEOWNERS` still need the owner's approval, and funds
   paths the funds review.
+  To land a stack in one merge, change the base of the PR that contains the
+  others to `main`, then merge `main` in and push: a base change blocks a PR
+  until its next push (push an empty commit if there is nothing to merge).
+  Leave the others' base alone. After the merge, list any that are still open
+  in your report, naming the PR that contained them.
 - Never merge into a production branch the repo keeps apart from its working
   branch; the PR targets the working branch. (yappr has none: `master` is
   its only integration branch.)
