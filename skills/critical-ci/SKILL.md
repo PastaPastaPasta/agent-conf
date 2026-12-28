@@ -1,13 +1,13 @@
 ---
 name: critical-ci
-description: Clear the dashpay CI runner queue for one critical PR, run or workflow, then rerun what was cancelled. Use when the user (or Dob) says "critical-ci" or calls a dashpay PR, release or workflow "priority critical CI".
+description: Clear the dashpay CI runner queue for one critical PR, run or workflow, then rerun what was cancelled. Use when the user says "critical-ci" or calls a dashpay PR, release or workflow "priority critical CI".
 ---
 
 # Critical CI
 
 Gives one dashpay PR, run or workflow the runners first. Queued runs in its way are cancelled, their PRs get a comment, and the runs are rerun when the critical work is done.
 
-Only use this when the user or Dob names the critical CI. Your own PR being slow is not a reason; ask first. If another incident is open for different work, ask which goes first.
+Only use this when the user names the critical CI. Your own PR being slow is not a reason; ask first. If another incident is open for different work, ask which goes first.
 
 `scripts/critical_ci.py` (in this skill's folder) does the work. It needs Python 3 and a `gh` login with write access to the dashpay repos.
 
