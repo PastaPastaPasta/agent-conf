@@ -77,6 +77,12 @@ fbox new --os macos --type large --ttl 3600
 - `fbox` snapshots are a cache, not storage. Hosts may delete one that goes unused for a few days, or sooner when their disk runs short, so be able to rebuild it. Reuse one name instead of numbering them: each is a full disk image of 10 to 30 GB.
 - `--ttl` is in seconds on every backend. The boat.dev fallback caps it at 1 h; use `fbox extend <id> --hours N`, or set `FBOX_BOAT_TTL_OK=1` when creating.
 - Pass `--arch x86_64` for Node, Playwright and Docker jobs. Without it a job can land on the arm64 Mac Studio, whose image has no Node.
+- Read the LOAD column of `fbox status` before a browser suite. Hosts take sandboxes up to twice their CPU count in load, where Playwright times out for reasons that have nothing to do with your change.
+- Don't put `rm -rf` in an `fbox exec` command: the harness's delete check refuses the whole command. Use a new directory for each run and let `fbox delete` clean up.
+- A blocking `fbox exec` that answers 504 can leave the job running. Check for it before starting it again.
+- Don't let corepack pick pnpm: 12.30.1 has hung on install. Run `npm i --prefix ~/pn pnpm@<version>` with the version from `packageManager` or the repo's CI, and put `~/pn/node_modules/.bin` first on `PATH`.
+- Playwright 1.52 hangs without output in ES-module projects on Node 24.21 and later. Run it on Node 22 (`npx -y node@22 node_modules/@playwright/test/cli.js test`) or upgrade it.
+- A box that fell back to boat.dev has the home `/home/user`, not `/home/runner`. Its `stable` Rust can be old, and a `rust-toolchain.toml` that says `stable` selects it: install the version you need and export `RUSTUP_TOOLCHAIN=<version>`.
 - A fresh Linux sandbox is a bare Ubuntu: check `cargo`, `clang` and `protoc --version` first. Install Rust with rustup and `build-essential clang` with apt. Dash Rust builds can't parse apt's protoc 3.21; use an upstream release (29 or later), or the repo's own install script.
 - For Docker bind mounts, create nested mount points such as `node_modules` first, or Docker creates them owned by root.
 - When a task explicitly requires boat.dev, use `FBOX_CLOUD_OK=1 fbox new --cloud …` (still capped at `large`).
