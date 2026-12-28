@@ -109,7 +109,8 @@ env -u RUSTC_WRAPPER CARGO_HOME=/work/scratch/<task>/cargo-home \
 - It takes 30 minutes to 2 hours per commit, so run it with `systemd-run --user --same-dir`.
   `just comb` already goes through every commit in `develop..HEAD`, so don't wrap
   it in `contrib/git_filter.py`. To resume after the last passing commit, run the
-  `comb` recipe's own `git_filter.py` line with that commit in place of `develop`.
+  `comb` recipe's own `git_filter.py` line with that commit in place of `develop`
+  and `python3` in place of `{{ python }}`.
 - Run one comb at a time. CodeQL is told to use half the machine's RAM, whatever
   the unit's `MemoryMax`, and `_JAVA_OPTIONS` doesn't stop it. On a big machine,
   put a `codeql` wrapper first on the PATH inside `fhs-run` that turns
