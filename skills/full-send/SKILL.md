@@ -39,8 +39,8 @@ If they did, everything below applies.
   paths the funds review.
   To land a stack in one merge, change the base of the PR that contains the
   others to `main`, then merge `main` in and push: a base change blocks a PR
-  until its next push. Leave the others' base alone, and close them with a
-  comment that names the PR that contains them.
+  until its next push. Leave the others' base alone. After the merge, list any
+  that are still open in your report, naming the PR that contained them.
 - Never merge into a production branch the repo keeps apart from its working
   branch; the PR targets the working branch. (yappr has none: `master` is
   its only integration branch.)
