@@ -115,7 +115,8 @@ changes:
   fine.
 - No internal review notes (council, scores, review rounds, model names) in PR
   descriptions, PR comments or commit messages. Report those to the user, not
-  on GitHub. The comment footer's model slug is the one exception.
+  on GitHub. The comment footer's model slug and the commits' automatic
+  `Co-Authored-By` model trailer are the only exceptions.
 - Never put the autonomous comment footer (`🤖 Posted autonomously by ...`) in
   PR descriptions; that footer is for comments/reviews only. Follow any
   repo-specific PR template disclosure section (e.g. `base-sdk`'s "Agent

@@ -27,6 +27,7 @@ These paths are generated or symlinked from sync-owned copies (`~/.local/share/a
    cd ~/workspace/agent-conf
    python3 -I tests/test_agent_config.py
    python3 -I tests/test_git_guard.py
+   python3 -I tests/test_commit_model_trailer.py
    python3 -I tests/test_pre_push.py
    python3 -I tests/test_rm_safety_allow.py
    ```

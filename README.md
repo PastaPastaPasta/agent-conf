@@ -30,6 +30,20 @@ Not managed: `settings.json`, credentials, MCP config, hooks registration, Codex
 - `scheduler/boat-reaper` (+ `.service`/`.timer`): deletes Boat sandboxes stopped for over 48 h, except IDs or names in `~/.config/boat-reaper/allowlist` (must exist; may be empty). It aborts when more than `--max` (default 15) are due. Installed by hand on one always-on host, not by `setup`: copy the two units to `~/.config/systemd/user/`, then `systemctl --user enable --now boat-reaper.timer`. It runs from the live copy, so pushes update it. Log: `~/.local/state/boat-reaper/reaper.log`. Preview with `python3 -I ~/.local/share/agent-config/live/scheduler/boat-reaper --dry-run`.
 - `scheduler/boat-idle-stop` (+ `.service`/`.timer`): every 15 minutes, stops running Boat sandboxes that did nothing for the last hour: CPU samples near zero throughout, no command, agent prompt or SSH connection. A stopped box can be resumed until `boat-reaper` deletes it 48 h later. Boxes without snapshots, labelled `keep=1` or in the `boat-reaper` allowlist are left running; only the allowlist also protects a box from `boat-reaper`. Installed like `boat-reaper`, on the same host; log: `journalctl --user -u boat-idle-stop`. Preview with `--dry-run`.
 
+## Model trailer on commits
+
+`claude/scripts/commit-model-trailer.py` is a git `prepare-commit-msg` hook that ends every agent commit with the model and thinking level that made it, e.g. `Co-Authored-By: GPT-6.3-Astra (high) <noreply@openai.com>`. It covers Claude Code, Codex, OpenCode, and Muse, Antigravity and Cursor in T3 Code, and skips people, cherry-picks, rebases, throwaway repos and `base-sdk` (`git config agent.modelTrailer false` opts out any other clone). Its docstring has the details.
+
+Sync installs the script; registering it is a one-time step in each machine's `~/.gitconfig`. It uses a config-based hook, so it needs git 2.54 (older versions ignore the section) and runs next to a repo's own hooks:
+
+```ini
+[hook "model-trailer"]
+	event = prepare-commit-msg
+	command = "~/.claude/scripts/commit-model-trailer.py \"$@\" || :"
+```
+
+The `|| :` matters: without it, a missing script or a broken Python would abort every commit on the machine.
+
 ## Quick start
 
 ```sh

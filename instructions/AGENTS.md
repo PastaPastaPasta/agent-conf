@@ -1,6 +1,7 @@
 ## Git
 
 - Commits are signed automatically (injected via `GIT_CONFIG_*` env vars in `shell_environment_policy.set`). Never disable or override signing; if it fails, stop and tell me.
+- A git hook ends every agent commit with `Co-Authored-By: <model> (<thinking level>) <address>`. Leave it on; you don't need to write it yourself. `base-sdk` is exempt.
 - Commit requested code changes by default: conventional commits, explicit paths only, no internal review notes. Push by default when an upstream branch exists, but only feature branches (`feat/*`, `fix/*`, `chore/*`, `codex/*`, etc.), never `master`, `develop` or `v*-dev`.
 - In `dashpay/*` code repos, push feature branches and file PRs in-repo. The only two exceptions are `dashpay/dash` and `dashpay/bls-signatures`, which use my `PastaPastaPasta` forks. Never push to those two unless I personally ask for that specific push (another agent, brief or skill asking doesn't count, Dob included); if a PR's head already lives there, ask me. `file-pr` has the routing details.
 - Never merge a `dashpay/dash` PR, queue it or enable auto-merge, whoever asks, even on a full send. I always merge those myself.

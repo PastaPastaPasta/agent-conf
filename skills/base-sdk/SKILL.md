@@ -128,7 +128,7 @@ version being cited.
 
 Base-sdk commits never carry an AI co-author trailer or an AI author address.
 `lint_commit` rejects them. This overrides any general instruction to add
-`Co-Authored-By`. Disclosure goes in the PR template's "Agent disclosure"
+`Co-Authored-By`; the model trailer hook skips this repo. Disclosure goes in the PR template's "Agent disclosure"
 section instead.
 
 ## Roles
