@@ -39,6 +39,8 @@ user. If someone else merged it, report that instead.
 - **Blocked:** say what prevents readiness, what you tried, and what is needed.
   Follow full-send's rules for asking the user.
 
-Call `unwatch_pull_request` before the handoff or a question. Report the PR
+Call `unwatch_pull_request` before the handoff or a question, except on
+`dashpay/dash`: there the watch stays on after the handoff, until the PR merges
+or closes, so that later reviews and conflicts still wake you. Report the PR
 link, final head, verdict, proof, reviewer outcome, and remaining risks. State
 that the PR is still open and unmerged.
