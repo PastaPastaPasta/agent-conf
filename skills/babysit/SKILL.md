@@ -169,6 +169,9 @@ REST still works: `gh api repos/<o>/<r>/pulls/<n>` for the PR and
 
 ## Merging (only when the user asked, or `full-send` allows it)
 
+In `dashpay/dashpay-desktop` you never need to ask: hand a ready PR to the
+repo's product owner thread, which merges it, and watch until it lands.
+
 Merge with `gh pr merge <N> --match-head-commit <sha>` so a late push can't slip
 in, using the repo's merge method; pass `--delete-branch` only if asked. Never
 `--admin`. When several green PRs touch related code, merge one at a time and
@@ -210,5 +213,6 @@ When you act, give a compact digest: findings triaged (valid or dismissed, and
 why), fixes pushed, CI state, anything queued. When blocked on something only
 pasta can resolve (contentious human feedback, a repeated CI failure, a scope
 call), unwatch, then say exactly what you need, with the question tool if the
-user isn't watching. After a batch of PRs finishes, run `pr_wait.py gc`, then
+user isn't watching. For `dashpay/dashpay-desktop`, ask the product owner thread
+instead, never pasta. After a batch of PRs finishes, run `pr_wait.py gc`, then
 `gc --yes`.

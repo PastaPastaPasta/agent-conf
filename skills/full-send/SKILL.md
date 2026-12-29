@@ -10,7 +10,8 @@ work done end to end. Your updates and final message go unread until long
 after you stop. You own the work from its current state to a merged PR.
 
 If the user did not clearly ask for "full send", do not assume this autonomy.
-If they did, everything below applies.
+If they did, everything below applies. Work in `dashpay/dashpay-desktop` lands
+by default, without the words "full send" (pasta, 2026-12-29).
 
 ## What the user grants
 
@@ -31,8 +32,9 @@ If they did, everything below applies.
 - **`dashpay/yappr` is exempt from the `dashpay/*` rule** (pasta, 2026-12-23).
   It moved from `PastaPastaPasta/yappr` on 2026-12-22 and keeps that repo's
   permission: merge when the gate passes.
-- **`dashpay/dashpay-desktop` is exempt too** (pasta, 2026-12-25): the work
-  ends with the PR merged, not at ready. Its `main` needs a `drain-batch`
+- **`dashpay/dashpay-desktop` is exempt too** (pasta, 2026-12-25), with or
+  without the words "full send": the work ends with the PR merged, not at
+  ready. Its `main` needs a `drain-batch`
   status that only the repo's merge-gate thread posts: get the PR ready, hand
   it to that thread and watch until it merges. Never post the status yourself.
   Files in its `.github/CODEOWNERS` still need the owner's approval, and funds
@@ -149,6 +151,10 @@ Exception: on threads started by a Grok Bot (e.g., `Report to: Grok Bot …` or
 `unwatch_pull_request` first, notify the spawning bot with
 `t3-notify send "<concise question/blocker>"`, write the full context in your
 normal reply, and end the turn without settling so the bot can respond.
+
+Exception: for `dashpay/dashpay-desktop`, never ask pasta, whoever started the
+thread. Ask the repo's product owner thread, then its product manager bot, as
+your global instructions say under "DashPay Desktop".
 
 Ask only when you cannot go on alone:
 
