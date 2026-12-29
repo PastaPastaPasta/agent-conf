@@ -33,6 +33,9 @@ cron or launchd jobs, and no `pr_wait.py wait` loop.
    you stop for good: you need pasta's input, pasta opted out, or a skill hands
    back at ready (`full-stop`). A watched thread stays in Working and out of
    pasta's inbox, so call `unwatch_pull_request` before that handback.
+   Exception: when you hand back a `dashpay/dash` PR that is ready or waits only
+   for approval, keep the watch until it merges or closes (Dob, 2026-12-22).
+   Maintainers' reviews arrive after it.
 5. **"Stopped watching, could not read it"** means 8 reads in a row failed for
    reasons other than rate limits (auth, 404, network); rate-limited reads just
    pause the watch. Check the PR yourself, run `pr_wait.py once` to catch the

@@ -96,7 +96,9 @@ This permission covers testing only. It does not cover the items under
 Stay active from step 1 to step 7. Ending the turn while checks or bots are
 pending stops the work unless a watcher wakes you: call `watch_pull_request`
 (the `babysit` way) before ending any waiting turn. Call
-`unwatch_pull_request` before you stop short of a merge. T3 wakes once on an
+`unwatch_pull_request` before you stop short of a merge, except when you hand
+back a `dashpay/dash` PR that is ready or waits only for approval (see
+`full-stop`). T3 wakes once on an
 external merge or close, not on one you ran via CLI, so when you merge, queue a
 merge, or enable auto-merge yourself, write the report first or confirm the
 merge in the same turn.
