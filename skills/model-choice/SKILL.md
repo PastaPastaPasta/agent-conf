@@ -16,8 +16,9 @@ Set model and effort on every delegation.
 - A long-running manager is a persistent thread that coordinates other threads or owns a product or queue over many hours or days (parity/desktop managers, the Radar coordinator, backportsys, campaign/readiness owners, overnight watchers, landing/queue triagers). It is not a one-shot task thread working on a single PR, review or bug. When Claude is CRITICAL, managers finish their current step, keep anything security, release, or explicitly requested by pasta moving, and otherwise stop launching new non-critical work until the state recovers.
 - Judgement and design always run on the Claude subscription: easy and normal -> newest Opus high; harder -> newest Fable (`claude-fable-5-2`) medium; hardest -> newest Fable high (`limits` names the exact model IDs; if unreachable, pick the newest from `orchestrator_capabilities`). Before launching Fable work, check `claude_fable` in `limits` (its weekly sub-limit can be short or exhausted even while general `claude` looks healthy).
 - Implementation on Claude: newest Opus high at every difficulty. Never run Opus at medium.
-- Where implementation goes depends on Claude's state in `limits`:
-  - EXCESS: everything except reviews and councils stays on Claude, even when other subscriptions are in excess too.
+- The easiest implementation goes to our local Glimmer (provider `opencode`, model `strix-inkling/glimmer`, `variant: high`) whenever `limits` lists it as FREE, whatever Claude's state: small, fully specified tasks that a command or a glance can check. It costs no quota. Look for such pieces in larger work and hand them off instead of using a Claude subagent. How to brief and check it is in `limits`.
+- Where the rest of the implementation goes depends on Claude's state in `limits`:
+  - EXCESS: everything except that, reviews and councils stays on Claude, even when other subscriptions are in excess too.
   - STABLE: easy implementation moves to a subscription in EXCESS, and only if one is: GPT 6.3 Astra (`gpt-6.3-astra`) high, Muse Wonder full (`muse-wonder-full-1.0`) high, or Gemini 4 Neon (`gemini-4-neon`, provider `antigravity`) high.
   - LIMITED: all implementation except the hardest moves to a subscription in EXCESS or STABLE.
   - DEFICIT: long-running managers pause non-critical work. Implementation continues on other subscriptions; non-critical work blocked on design or judgement waits.
@@ -28,7 +29,7 @@ Set model and effort on every delegation.
 - Critical design (consensus, security, protocol), or when pasta says "council" -> `council` skill.
 - A codebase search worth delegating (it spans many files and you only need the conclusion) -> `Explore` subagent (Haiku), in Claude Code. Do a lookup whose target you already know yourself.
 - Titles and other text generation -> Luna (`gpt-6-luna`), low.
-- Local Inkling 2 Mini (`inkling-2-mini`, OpenCode `strix-inkling/inkling-2-mini`) has a fixed number of slots shared by every box. Before starting new work on it, check its capacity endpoint (address in the `fleet` skill's local LLM doc). If it reports `saturated`, or the check fails, use another model. A request rejected with HTTP 409 `inkling_saturated` means the same: launch the work on another model rather than retrying.
+- Local Inkling 2 Mini (`inkling-2-mini`, OpenCode `strix-inkling/inkling-2-mini`) has a fixed number of slots shared by every box. Before starting new work on it, check its capacity endpoint (address in the `fleet` skill's local LLM doc). If it reports `saturated`, or the check fails, use another model. Prefer Glimmer for new easiest work. A request rejected with HTTP 409 `inkling_saturated` means the same: launch the work on another model rather than retrying.
 
 ## Effort
 
