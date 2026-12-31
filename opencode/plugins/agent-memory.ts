@@ -77,7 +77,7 @@ export default {
   setup: async (ctx: { location: { directory: string }; session: { hook: Function } }) => {
     const folders = memoryFolders(repoRoot(ctx.location.directory))
     const perSession = new Map<string, string>()
-    await ctx.session.hook("context", (input: { sessionID: string; system: { type: "text"; text: string }[] }) => {
+    const addMemory = (input: { sessionID: string; system: { type: "text"; text: string }[] }) => {
       try {
         let prompt = perSession.get(input.sessionID)
         if (prompt === undefined) {
@@ -86,6 +86,7 @@ export default {
         }
         if (prompt) input.system.push({ type: "text", text: prompt })
       } catch {}
-    })
+    }
+    for (const kind of ["context", "compaction", "generate"]) await ctx.session.hook(kind, addMemory)
   },
 }
