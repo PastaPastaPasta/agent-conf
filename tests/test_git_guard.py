@@ -304,6 +304,10 @@ DIRECT_CASES = [  # rule 4: (want, command, cwd)
     (2, f"if [ -d x ]; then cd {D}; git push origin main; fi", "evo"),
     (0, f"if [ -d x ]; then cd {TMP / 'evo'}; git push origin main; fi", "dash"),
     (2, f"cd {D}; if true; then echo; fi; git push origin main", "evo"),
+    (2, f"if true; then cd {D}; fi; git push origin main", "evo"),
+    (2, f"for d in x; do cd {D}; done; git push origin main", "evo"),
+    (0, f"if true; then cd {D}; fi; cd {TMP / 'evo'}; git push origin main", "evo"),
+    (0, f"if true; then cd {TMP / 'evo'}; fi; git push origin main", "evo"),
     # a detached HEAD pushes tags to origin
     (2, "git push --tags", "detached"),
     (2, "git push origin v1", "detached"),

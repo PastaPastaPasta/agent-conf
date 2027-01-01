@@ -190,16 +190,17 @@ remote_reason() {
 
 cd_re='^[[:space:]({]*((do|then|else)[[:space:]]+)?(cd|pushd)([[:space:]]+([^[:space:]]+))?([[:space:]]|$)'
 block_re='^[[:space:]({]*((do|then|else)[[:space:]]+)?(if|for|while|until|else|elif|fi|done)([^[:alnum:]_-]|$)'
-outer=() depth=0
+outer=() reached=() depth=0
 while IFS= read -r seg; do
   has() { printf '%s' "$seg" | grep -Eiq -e "$1"; }
   reason=""
   # Follow `cd` so rules 3 and 4 inspect the checkout the command actually runs in. A branch or
-  # loop may not run, so a `cd` in one counts only up to its end.
+  # loop may not run, so after one both its directory and the one before it count.
   if [[ $seg =~ $block_re ]]; then
     case ${BASH_REMATCH[3]} in
       if | for | while | until) outer[depth]=$dir; depth=$((depth + 1)) ;;
       *) if [ $depth -gt 0 ]; then
+           [ "$dir" = "${outer[depth - 1]}" ] || reached+=("$dir")
            dir=${outer[depth - 1]}
            case ${BASH_REMATCH[3]} in fi | done) depth=$((depth - 1)) ;; esac
          fi ;;
@@ -207,6 +208,7 @@ while IFS= read -r seg; do
   fi
   if [[ $seg =~ $cd_re ]]; then
     chdir "${BASH_REMATCH[5]:-$HOME}"
+    [ $depth -gt 0 ] || reached=()
   fi
   if has "${lead}git${gitopt}[[:space:]]+(add|stage)${args}[[:space:]]+(-[A-Za-z]*[Au][A-Za-z]*|--all|--update|\.|\./|:/|\*)${end}" || \
      has "${lead}git${gitopt}[[:space:]]+commit${args}[[:space:]]+(-[A-Za-z]*a[A-Za-z]*|--all)${end}"; then
@@ -222,6 +224,9 @@ while IFS= read -r seg; do
     reason=$signing
   elif [[ $seg =~ $gh_re ]]; then
     reason=$(remote_reason)
+    for dir_ in ${reached[@]+"${reached[@]}"}; do
+      [ -n "$reason" ] || reason=$(dir=$dir_ && remote_reason)
+    done
   fi
   if [ -n "$reason" ]; then printf 'Blocked: %s\n' "$reason" >&2; exit 2; fi
 done <<<"$segs"
