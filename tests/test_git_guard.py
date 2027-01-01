@@ -1,5 +1,6 @@
 """Cases for claude/scripts/git-guard.sh: 2 = blocked, 0 = allowed."""
 import atexit, json, pathlib, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 GUARD = pathlib.Path(__file__).resolve().parent.parent / "claude/scripts/git-guard.sh"
 
@@ -54,6 +55,24 @@ CASES = [
     (0, "git commit -S -m msg"),
     (0, "echo $GIT_CONFIG_COUNT"),
     (0, "env | grep GIT_CONFIG_"),
+    # redirections
+    (2, "git add -A 2>&1"),
+    (2, "git add . >/dev/null"),
+    (2, "git commit -a -m msg 2>&1 | tail -3"),
+    (2, "git add 2>/dev/null -A"),
+    (0, "git add foo.txt 2>&1"),
+    (0, "git diff > ./-A"),
+    (0, "git commit -F - <<'EOF'\nfix: a > b\nEOF"),
+    # > and < inside a word are not redirections
+    (2, 'git commit --author="Foo<f@x.y>" -a -m msg'),
+    (2, 'git commit -m "<wip>" --no-gpg-sign'),
+    (2, 'git commit -m "a=>" -a'),
+    (2, "git commit -m \\<wip\\> -a"),
+    (2, "echo x > $(git add -A)"),
+    (2, "git commit -m wip\\> --no-gpg-sign"),
+    (0, "cat > /tmp/b.md <<'EOF'\ngit config user.signingkey <key>\nEOF"),
+    (0, "cat > /tmp/b.md <<'EOF'\n> Never git add -A here\nEOF"),
+    (0, "cat > /tmp/b.md <<'EOF'\n<li>Never git add -A</li>\nEOF"),
     # review round 1: quoted text is not flags
     (0, 'git commit -m "fix: block --no-gpg-sign in the guard"'),
     (0, 'git commit -m "docs: explain git add -A and -u rules"'),
@@ -150,6 +169,16 @@ for name, (branch, remotes, track) in REPOS.items():
         subprocess.run(["git", "-C", str(d), "config", f"branch.{branch}.remote", track], check=True)
     if name in PUSHURLS:
         subprocess.run(["git", "-C", str(d), "config", "remote.origin.pushurl", PUSHURLS[name]], check=True)
+# "detached" is the dash layout without a current branch.
+d = TMP / "detached"
+subprocess.run(["git", "clone", "-q", "--bare", str(TMP / "dash"), str(d)], check=True, stderr=subprocess.DEVNULL)
+subprocess.run(["git", "-C", str(d), "config", "remote.origin.url", REPOS["dash"][1]["origin"]], check=True)
+(d / "HEAD").write_text("0" * 39 + "1\n")
+d2 = TMP / "detached2"  # the same for plat2, where origin is the platform fork
+subprocess.run(["git", "clone", "-q", "--bare", str(TMP / "plat2"), str(d2)], check=True, stderr=subprocess.DEVNULL)
+subprocess.run(["git", "-C", str(d2), "config", "remote.origin.url", REPOS["plat2"][1]["origin"]], check=True)
+subprocess.run(["git", "-C", str(d2), "remote", "add", "upstream", DASHPAY], check=True)
+(d2 / "HEAD").write_text("0" * 39 + "1\n")
 P = TMP / "plat"
 
 FORK_CASES = [  # (want, command, cwd)
@@ -193,7 +222,11 @@ FORK_CASES = [  # (want, command, cwd)
     (0, "gh api repos/dashpay/platform/pulls -f head=feat/x -f base=v5.1-dev", "plat"),
     (0, "gh api repos/dashpay/platform/pulls/5611", "plat"),
     (0, "gh pr create --fill", "plat-y"),
+    (2, "git push 2>&1", "plat"),
+    (2, "(git push fork)", "plat"),
+    (0, "cat > /tmp/b.md <<'EOF'\ngh pr create --repo dashpay/platform --head <branch>\nEOF", "plat"),
     (0, "git push", "plat-y"),
+    (0, "git push 2>&1", "plat-y"),
     (0, "git push upstream feat/z", "plat2"),
     (0, "git push origin main", "other"),
     (0, "gh pr checks 5611 --repo dashpay/platform", "plat"),
@@ -229,6 +262,44 @@ DIRECT_CASES = [  # rule 4: (want, command, cwd)
     (2, "git push ssh://git@ssh.github.com:443/dashpay/dash.git feat/x", "evo"),
     (2, "git push origin feat/p", "dash3"),
     (2, "git push", "dash3"),
+    # redirections are not arguments
+    (2, "git push 2>&1", "dash2"),
+    (2, "git push 2>&1 | tail -5", "dash2"),
+    (2, "git push 2>/dev/null", "dash2"),
+    (2, "git push >/tmp/out 2>&1", "dash2"),
+    (2, "git push > /tmp/out", "dash2"),
+    (2, "git push >> /tmp/out", "dash2"),
+    (2, "git push &>/tmp/out", "dash2"),
+    (2, "git push </dev/null", "dash2"),
+    (2, "2>/tmp/err git push", "dash2"),
+    (2, "git push 2>&1 origin feat/x", "dash"),
+    (2, "git push -u origin HEAD 2>&1 && echo ok", "dash"),
+    (2, "git push origin feat/x2>&1", "dash"),
+    (2, "git push > /tmp/p-$(date +%s).log 2>&1", "dash2"),
+    (2, "git push > $HOME/push.log", "dash2"),
+    (2, 'git push -o "a>" origin feat/x', "dash"),
+    (2, 'echo "=>" $(git push origin feat/x)', "dash"),
+    (0, "cat > /tmp/b.md <<'EOF'\n> please git push origin feat/x\nEOF", "dash"),
+    (0, "cat > /tmp/b.md <<'EOF'\n<li>Run git push origin</li>\nEOF", "dash"),
+    (0, "git push 2>&1", "dash"),
+    (0, "git push fork feat/x 2>&1 | tail -5", "dash"),
+    (0, "DASH_DIRECT_PUSH_OK=1 git push 2>&1", "dash2"),
+    (0, "git push --dry-run 2>&1", "dash2"),
+    (0, f"for i in 1; do cd {TMP / 'evo'} && git push -q 2>&1 | tail -1; done", "dash2"),
+    (2, f"for i in 1; do cd {TMP / 'dash2'} && git push -q 2>&1 | tail -1; done", "evo"),
+    # subshells and groups
+    (2, "(git push origin feat/x)", "dash"),
+    (2, "( git push origin )", "dash"),
+    (2, "(git push origin)", "dash"),
+    (2, "{ git push origin feat/x; }", "dash"),
+    (2, "out=$(git push origin 2>&1)", "dash"),
+    (2, f"(cd {D} && git push origin)", "other"),
+    (0, "(git push fork)", "dash"),
+    (0, f"(cd {D} && git push fork)", "other"),
+    # a detached HEAD pushes tags to origin
+    (2, "git push --tags", "detached"),
+    (2, "git push origin v1", "detached"),
+    (0, "gh pr create --help", "detached2"),
     (0, "git push origin feat/q", "dash4"),
     (0, "env DASH_DIRECT_PUSH_OK=1 git push origin feat/x", "dash"),
     (0, "DASH_DIRECT_PUSH_OK=1 git push origin feat/x", "dash"),
@@ -246,13 +317,12 @@ DIRECT_CASES = [  # rule 4: (want, command, cwd)
     (0, "gh pr create --repo dashpay/dash --head PastaPastaPasta:feat/x --base develop", "dash"),
 ]
 
-failed = 0
+checks = []
 def check(want, payload, label):
-    global failed
-    got = subprocess.run([str(GUARD)], input=json.dumps(payload), text=True, capture_output=True).returncode
-    if got != want:
-        print(f"FAIL want={want} got={got}: {label}")
-        failed += 1
+    checks.append((want, payload, label))
+
+def run(payload):
+    return subprocess.run([str(GUARD)], input=json.dumps(payload), text=True, capture_output=True).returncode
 
 for want, cmd in CASES:
     check(want, {"tool_input": {"command": cmd}}, cmd)
@@ -265,6 +335,11 @@ check(2, {"tool_input": {"command": ["git", "push", "fork", "feat/x"]}, "cwd": s
 check(0, {"tool_input": {"command": ["git", "push", "origin", "feat/x"]}, "cwd": str(P)}, "codex argv ok")
 check(0, {"tool_input": {"command": ["apply_patch", "*** Begin Patch\n git add -A\n git push fork feat/x\n"]}, "cwd": str(P)}, "codex apply_patch")
 check(2, {"tool_input": {"command": ["git", "push", "origin", "feat/x"]}, "cwd": str(D)}, "codex git argv, dashpay/dash")
-total = len(CASES) + len(FORK_CASES) + len(DIRECT_CASES) + 6
-print(f"git-guard: {total - failed}/{total} cases pass")
+failed = 0
+with ThreadPoolExecutor(8) as pool:
+    for (want, _, label), got in zip(checks, pool.map(run, [payload for _, payload, _ in checks])):
+        if got != want:
+            print(f"FAIL want={want} got={got}: {label}")
+            failed += 1
+print(f"git-guard: {len(checks) - failed}/{len(checks)} cases pass")
 sys.exit(1 if failed else 0)

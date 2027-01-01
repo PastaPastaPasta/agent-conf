@@ -36,14 +36,22 @@ cmd=${cmd#?}
 
 # Normalize, then emit one simple command per line:
 #  - join backslash continuations;
-#  - unquote quoted words without spaces (`-c "commit.gpgsign=false"`);
+#  - unquote quoted words without spaces (`-c "commit.gpgsign=false"`), except
+#    those with < or >, which would then look like redirections;
 #  - replace remaining quoted strings (commit messages, heredoc $(cat …) bodies,
 #    search patterns) with Q, so their text never looks like flags;
+#  - set aside <tags> and the > of quoted lines in heredoc bodies, and put the
+#    tags back as <T> afterwards;
+#  - drop redirections (`2>&1`, `>/dev/null`), which are neither arguments nor
+#    separators; heredoc markers and $(…) in a file name stay;
 #  - split on ; & | ` $( and newlines.
 segs=$(printf '%s' "$cmd" | perl -0777 -pe '
   s/\\\n/ /g;
-  s/(["\x27])([^"\x27\s]*)\1/$2/g;
+  s/(["\x27])([^"\x27\s<>]*)\1/$2/g;
   s/\x27[^\x27]*\x27|"(?:\\.|[^"\\])*"/Q/gs;
+  s/^[ \t]*>[ \t]|\\?<\/?\w[^\s<>]*>/\x01/gm;
+  s/(?<!\\)(?:(?<!\S)\d+|&)?(?:>>|>\||>|(?<!<)<(?!<))(?:&[\d-]+|[ \t]*(?:\$(?!\()|[^\s;&|`<>()\$])+)/ /g;
+  s/\x01/<T> /g;
   s/[;&|`]|\$\(/\n/g')
 
 # Command position: segment start, optional subshell/substitution openers,
@@ -101,7 +109,8 @@ platform_checkout() { gitd remote -v | grep -Eiq "$dashpay_re"; }
 push_urls() {
   local r=${1-} b
   if [ -z "$r" ]; then
-    b=$(gitd symbolic-ref -q --short HEAD) || return 0
+    # No branch on a detached HEAD, where `git push --tags` still goes to origin.
+    b=$(gitd symbolic-ref -q --short HEAD)
     r=$(gitd config "branch.$b.pushRemote" || gitd config remote.pushDefault || gitd config "branch.$b.remote" || echo origin)
   fi
   case $r in */* | *:*) echo "$r" ;; *) gitd remote get-url --push --all "$r" ;; esac
@@ -109,7 +118,7 @@ push_urls() {
 
 remote_reason() {
   local tok i a pre next="" remote="" refs=0 kept=0 delete=0 urls repo="" head="" owner
-  read -ra tok <<<"$seg"
+  read -ra tok <<<"${seg//[()]/ }"  # subshell parentheses are not part of a word
   for ((i = 0; i < ${#tok[@]}; i++)); do case ${tok[i]} in git | */git | gh | */gh) break ;; esac; done
   [ "$i" -lt "${#tok[@]}" ] || return 0
   # An override counts only in front of the command, not in a trailing comment.
@@ -174,18 +183,18 @@ remote_reason() {
   else platform_checkout || return 0; fi
   case $head in
     *:*) grep -Eiq '^dashpay:' <<<"$head" || echo "$fork_pr" ;;
-    "") push_urls "" | grep -Eiq "$fork_re" && echo "$fork_pr" ;;
+    "") gitd symbolic-ref -q HEAD >/dev/null && push_urls "" | grep -Eiq "$fork_re" && echo "$fork_pr" ;;
   esac
   return 0  # a bare --head <branch> names a branch on the base repo, dashpay/platform
 }
 
-cd_re='^[[:space:]({]*(cd|pushd)([[:space:]]+([^[:space:]]+))?([[:space:]]|$)'
+cd_re='^[[:space:]({]*((do|then|else)[[:space:]]+)?(cd|pushd)([[:space:]]+([^[:space:]]+))?([[:space:]]|$)'
 while IFS= read -r seg; do
   has() { printf '%s' "$seg" | grep -Eiq -e "$1"; }
   reason=""
   # Follow `cd` so rules 3 and 4 inspect the checkout the command actually runs in.
   if [[ $seg =~ $cd_re ]]; then
-    chdir "${BASH_REMATCH[3]:-$HOME}"
+    chdir "${BASH_REMATCH[5]:-$HOME}"
   fi
   if has "${lead}git${gitopt}[[:space:]]+(add|stage)${args}[[:space:]]+(-[A-Za-z]*[Au][A-Za-z]*|--all|--update|\.|\./|:/|\*)${end}" || \
      has "${lead}git${gitopt}[[:space:]]+commit${args}[[:space:]]+(-[A-Za-z]*a[A-Za-z]*|--all)${end}"; then
