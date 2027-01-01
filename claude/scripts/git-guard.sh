@@ -189,10 +189,22 @@ remote_reason() {
 }
 
 cd_re='^[[:space:]({]*((do|then|else)[[:space:]]+)?(cd|pushd)([[:space:]]+([^[:space:]]+))?([[:space:]]|$)'
+block_re='^[[:space:]({]*((do|then|else)[[:space:]]+)?(if|for|while|until|else|elif|fi|done)([^[:alnum:]_-]|$)'
+outer=() depth=0
 while IFS= read -r seg; do
   has() { printf '%s' "$seg" | grep -Eiq -e "$1"; }
   reason=""
-  # Follow `cd` so rules 3 and 4 inspect the checkout the command actually runs in.
+  # Follow `cd` so rules 3 and 4 inspect the checkout the command actually runs in. A branch or
+  # loop may not run, so a `cd` in one counts only up to its end.
+  if [[ $seg =~ $block_re ]]; then
+    case ${BASH_REMATCH[3]} in
+      if | for | while | until) outer[depth]=$dir; depth=$((depth + 1)) ;;
+      *) if [ $depth -gt 0 ]; then
+           dir=${outer[depth - 1]}
+           case ${BASH_REMATCH[3]} in fi | done) depth=$((depth - 1)) ;; esac
+         fi ;;
+    esac
+  fi
   if [[ $seg =~ $cd_re ]]; then
     chdir "${BASH_REMATCH[5]:-$HOME}"
   fi

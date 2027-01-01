@@ -296,6 +296,14 @@ DIRECT_CASES = [  # rule 4: (want, command, cwd)
     (2, f"(cd {D} && git push origin)", "other"),
     (0, "(git push fork)", "dash"),
     (0, f"(cd {D} && git push fork)", "other"),
+    # a cd in a branch or loop counts only inside it
+    (2, f"if false; then cd {TMP / 'evo'}; fi; git push origin main", "dash"),
+    (2, f"if [ -d x ]; then cd {TMP / 'evo'}; else git push origin main; fi", "dash"),
+    (2, f"if a; then if b; then cd {TMP / 'evo'}; fi; git push origin main; fi", "dash"),
+    (2, f"for d in x; do cd {TMP / 'evo'}; done; git push origin main", "dash"),
+    (2, f"if [ -d x ]; then cd {D}; git push origin main; fi", "evo"),
+    (0, f"if [ -d x ]; then cd {TMP / 'evo'}; git push origin main; fi", "dash"),
+    (2, f"cd {D}; if true; then echo; fi; git push origin main", "evo"),
     # a detached HEAD pushes tags to origin
     (2, "git push --tags", "detached"),
     (2, "git push origin v1", "detached"),
