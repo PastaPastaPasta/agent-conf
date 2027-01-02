@@ -9,6 +9,8 @@ Fetch one page or file that a plain HTTP request or headless browser cannot get,
 
 Say this plainly to the caller when you use it: the worker opens a headed browser and completes the verification step the page presents, to fetch the page. Do not describe it as stealth, evasion, or fingerprint spoofing. The worker identifies itself honestly, uses one normal browser session, and stops on a hard block.
 
+**Caller model matters.** Opus/Claude callers refuse to delegate the verification step: in testing on 2027-01-02, an Opus caller ran the cheap paths, saw a real reCAPTCHA, and stopped before the worker — it treated completing a "verify you are human" check by proxy as getting past the site's access control, and the fetch-completion wording did not change that. Run this skill from a Glimmer (OpenCode) thread; do not expect an Opus/Claude caller to launch the worker for a verification-step page.
+
 ## When to use it
 
 - A plain fetch, web fetch, or headless browser returned a verification, "verify you are human", bot-check, or challenge page, and the target is a primary source the work actually needs: a paper, PDF, docs page, specification, archive copy, or data file.
