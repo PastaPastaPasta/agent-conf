@@ -51,6 +51,7 @@ cmd=${cmd#?}
 #    its own line, and an exit or return right after then or else stays with it.
 segs=$(printf '%s' "$cmd" | perl -0777 -pe '
   my ($text, @lines) = ("", split /^/);
+  my $shell = qr{(?:(?<![\w./-])|(?<=bin/))(?:ba|da|k|z)?sh(?![\w./-])};  # not the repo called dash
   my $quoted = qr/"(?:\\.|[^"\\])*"|\x27[^\x27]*\x27/;
   while (defined(my $line = shift @lines)) {
     $line .= shift @lines while @lines && $line =~ s/\\\n\z/ /;
@@ -66,9 +67,9 @@ segs=$(printf '%s' "$cmd" | perl -0777 -pe '
       my $later = join "", $post, @lines;
       my @files = "$pre $post" =~ /(?:>[ \t]*|\btee[ \t]+(?:-a[ \t]+)?)["\x27]?([^\s"\x27<>|;&()]+)/g;
       (my $bare = $pre) =~ s/$quoted/Q/g;
-      my $is_text = $bare =~ /(?:^|[;&|(`{]|\b(?:then|do|else)\b)[ \t]*(?:\w+=\S*[ \t]+|sudo[ \t]+)*(?:cat|tee|gh|git|jq|node|python3?)[ \t][^;&|(`]*\z/
+      my $is_text = $bare =~ /(?:^|[;&|(`{]|\b(?:then|do|else)\b)[ \t]*(?:\w+=\S*[ \t]+|sudo[ \t]+)*(?:cat|tee|gh|git|jq|python3?)[ \t][^;&|(`]*\z/
         && $post !~ /(?<!\|)\|(?!\|)/ && $body !~ /\A\s*#!/ && $bare !~ /<\(/ && $later !~ /^[ \t]*[)}][^\n|]*\|(?!\|)/m && ($raw || $body !~ /\$\(|`/)
-        && !grep { /\.(?:ba|k|z)?sh\z/ || $later =~ /(?:^|[;&|(]|(?<!\S)\.|\b(?:(?:ba|da|k|z)?sh|source|exec|sudo|env|nohup|chmod)\b[^\n;&|]*)[ \t]*["\x27]?(?:[^\s"\x27;&|]*\/)?\Q$_\E(?![\w.-])/m } map { s/.*\///r } @files;
+        && !grep { /\.(?:ba|k|z)?sh\z/ || $later =~ /(?:^|[;&|(]|(?<!\S)\.|(?:$shell|\b(?:source|exec|sudo|env|nohup|chmod)\b)[^\n;&|]*)[ \t]*["\x27]?(?:[^\s"\x27;&|]*\/)?\Q$_\E(?![\w.-])|\Q$_\E(?![\w.-])[^\n;&]*\|[^\n;&]*$shell/m } map { s/.*\///r } @files;
       $text .= $body unless $is_text;
     }
   }

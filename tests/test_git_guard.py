@@ -366,6 +366,13 @@ DIRECT_CASES = [  # rule 4: (want, command, cwd)
     (2, "git commit -m \"$(cat <<'EOF'\nfix: x\nEOF)\"\ngit push origin feat/x\ngh pr create --body \"$(cat <<'EOF'\nhi\nEOF\n)\"", "dash"),
     (2, "git commit -m \"docs: heredocs\n\ncat <<EOF is fine\"\ngit push origin feat/x\ncat <<EOF\nhi\nEOF", "dash"),
     (0, "gh pr create --title \"x\" --body \"$(cat <<'EOF'\nDon't:\ngit push origin feat/x\nEOF\n)\" && gh pr view", "dash"),
+    (2, "node <<'JS'\nrequire('child_process').execSync(`git push origin feat/x`)\nJS", "dash"),
+    (2, "cat > /tmp/run <<'EOF'\ngit push origin feat/x\nEOF\ncat /tmp/run | bash", "dash"),
+    (2, "cat > /tmp/run <<'EOF'\ngit push origin feat/x\nEOF\ncat /tmp/run | sudo /bin/sh -s", "dash"),
+    (2, "cat > /tmp/run <<'EOF'\ngit push origin feat/x\nEOF\n/usr/bin/bash < /tmp/run", "dash"),
+    (0, "cat > /tmp/notes <<'EOF'\ngit push origin feat/x\nEOF\ncat /tmp/notes | head -3", "dash"),
+    (0, "cat > /tmp/notes <<'EOF'\ngit push 2>&1\nEOF\ngh pr create --repo dashpay/dash --body-file /tmp/notes", "dash2"),
+    (0, "cat > /tmp/b.md <<'EOF'\ngit push origin feat/x\nEOF\ngit -C ~/w/dash commit -F /tmp/b.md", "dash"),
     # blocks whose start is hidden, nested blocks, and an else
     (2, f"case $1 in\n a) if x; then cd {TMP / 'evo'}; fi ;;\nesac\ngit push origin feat/x", "dash"),
     (2, f"time for i in 1; do cd {TMP / 'evo'}; make; done; git push origin feat/x", "dash"),
