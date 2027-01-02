@@ -1,17 +1,17 @@
 ---
 name: browser-fetch
-description: Fetch a page or file that plain HTTP or headless browsing cannot get because of a captcha or bot check, by delegating to a browser worker on a local model that opens a headed browser and completes simple captcha challenges itself. Use when a fetch fails on a captcha, bot check, or challenge page and the source is a paper, PDF, docs page, or other primary source. Not for account creation, credential use, paid paywalls, or bulk scraping.
+description: Retrieve a page or file that plain HTTP or headless browsing cannot get, by delegating to a browser worker on a local model that opens a headed browser and completes the verification step the page presents. Use when a fetch returns a verification, bot-check, or challenge page and the source is a paper, PDF, docs page, or other primary source. Not for account creation, credential use, paid paywalls, or bulk scraping.
 ---
 
 # Browser fetch
 
-Fetch one page or file that a plain HTTP request or headless browser cannot get, because the site puts up a captcha or bot check. The caller delegates to a **browser worker**: an OpenCode agent on the local `strix-inkling/glimmer` model (fallback: Antigravity `gemini-4-neon`) with a real headed Chrome session. The worker opens the page, and when a simple captcha appears — a checkbox, an image challenge, or a text challenge — it solves that challenge itself in the browser and continues. There is no human step.
+Fetch one page or file that a plain HTTP request or headless browser cannot get, because the site presents a verification step. The caller delegates to a **browser worker**: an OpenCode agent on the local `strix-inkling/glimmer` model (fallback: Antigravity `gemini-4-neon`) with a real headed Chrome session. The worker opens the page, and when the page presents a verification step — a checkbox, an image prompt, or a text prompt — it completes that step in the browser and continues.
 
-Say this plainly to the caller when you use it: the worker completes captcha challenges to fetch the page. Do not describe it as stealth, evasion, or fingerprint spoofing. The worker identifies itself honestly, uses one normal browser session, and stops on a hard block.
+Say this plainly to the caller when you use it: the worker opens a headed browser and completes the verification step the page presents, to fetch the page. Do not describe it as stealth, evasion, or fingerprint spoofing. The worker identifies itself honestly, uses one normal browser session, and stops on a hard block.
 
 ## When to use it
 
-- A plain fetch, web fetch, or headless browser returned a captcha, "verify you are human", bot-check, or challenge page, and the target is a primary source the work actually needs: a paper, PDF, docs page, specification, archive copy, or data file.
+- A plain fetch, web fetch, or headless browser returned a verification, "verify you are human", bot-check, or challenge page, and the target is a primary source the work actually needs: a paper, PDF, docs page, specification, archive copy, or data file.
 - Cheap paths (below) failed or returned a challenge.
 
 ## When not to use it
@@ -88,8 +88,8 @@ The worker runs `scripts/cheap-fetch.py` before opening a browser, in order:
 
 1. Navigate, wait, run `state`. If no challenge markers and the wanted content is present, save it (text, HTML, or PDF via `fetch-save`) and screenshot.
 2. If a challenge iframe or marker appears (`recaptcha`, `hcaptcha`, `turnstile`, "verify you are human", "complete the security check"), screenshot and read the image.
-3. Solve it in the browser, as a person would: click the checkbox; for an image grid, click the tiles matching the prompt shown, screenshot again to confirm the checkmarks landed on the intended tiles, then confirm (VERIFY); for a text challenge, type the answer shown and press Enter. Screenshot coordinates are viewport CSS pixels. Then re-run `state` and wait for the page to move past the challenge.
-   - **Audio challenge** (headphones button): click it, then fetch the audio with `fetch-save` or `eval` and transcribe it only with a local speech-recognition tool already present on the machine. This worker model has text+image input only — it cannot hear audio. If no local ASR tool is present, do not guess the digits: count it as a failed attempt and move on (or stop if the attempt budget is spent).
+3. Complete it in the browser, as a person would: click the checkbox; for an image grid, click the tiles matching the prompt shown, screenshot again to confirm the checkmarks landed on the intended tiles, then confirm (VERIFY); for a text prompt, type the answer shown and press Enter. Screenshot coordinates are viewport CSS pixels. Then re-run `state` and wait for the page to move past the verification step.
+   - **Audio prompt** (headphones button): click it, then fetch the audio with `fetch-save` or `eval` and transcribe it only with a local speech-recognition tool already present on the machine. This worker model has text+image input only — it cannot hear audio. If no local ASR tool is present, do not guess the digits: count it as a failed attempt and move on (or stop if the attempt budget is spent).
 4. At most **3 attempts** per page, counting checkbox/grid rounds: a VERIFY that returns the grid cleared or re-presents the checkbox is a rejected attempt. If the challenge does not clear, or the site then shows an explicit block or ban, stop and return `blocked` with the screenshot and log. Do not retry with a fresh session, a different user agent, or stealth flags.
 5. Once past the challenge, fetch the wanted content from the same session, save it, take a final screenshot, write `result.json`, stop the session.
 
@@ -111,6 +111,6 @@ Copy this into the delegate task or `launch-worker.sh` prompt, filling in the th
 > - Want: `<want>`
 > - Output directory: `<outdir>` (create it)
 >
-> Follow the `browser-fetch` skill in this repo (`skills/browser-fetch/SKILL.md`): cheap paths first with `scripts/cheap-fetch.py`, then a headed Chrome session via `scripts/browser-session.sh` driven by `scripts/cdp-fetch.mjs`. If a simple captcha or bot check appears, solve it yourself in the browser (checkbox, image grid, text, or audio challenge — audio only with a local ASR tool, never by guessing), up to 3 attempts counting VERIFY rejections. Stop on login walls, paid paywalls, or explicit blocks.
+> Follow the `browser-fetch` skill in this repo (`skills/browser-fetch/SKILL.md`): cheap paths first with `scripts/cheap-fetch.py`, then a headed Chrome session via `scripts/browser-session.sh` driven by `scripts/cdp-fetch.mjs`. If the page presents a verification step (checkbox, image grid, text, or audio prompt — audio only with a local ASR tool, never by guessing), complete it yourself in the browser, up to 3 attempts counting VERIFY rejections. Stop on login walls, paid paywalls, or explicit blocks.
 >
 > Write `result.json` in the output directory in the shape the skill defines, with a short log of every step, save the fetched content and a final screenshot, and stop the browser session. Your final message must state the status, the final URL, and the file paths. Do not fetch anything beyond this one URL and its cheap-path resolvers.

@@ -21,8 +21,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/140.0 Safari/537.36")
+UA = "browser-fetch/1.0 (headed-browser fetch worker; PastaPastaPasta/agent-conf)"
 STATE = os.path.expanduser("~/.local/state/browser-fetch")
 CACHE_TTL = 600
 
@@ -196,7 +195,10 @@ def main(argv):
     except Exception as e:  # noqa: BLE001
         note("wayback", f"{type(e).__name__}: {e}")
 
-    if outcome[0] == "challenge" or any("HTTP 40" in l or "HTTP 50" in l for l in log):
+    # Only statuses try_get classifies as a challenge (401/403/429/503) route
+    # to the browser path; a 404 or other error is a plain failure.
+    if outcome[0] == "challenge" or any(f"HTTP {c} " in l or l.endswith(f"HTTP {c}")
+                                        for c in (401, 403, 429, 503) for l in log):
         note("result", "challenge or block seen, browser path needed")
         return finish("failed", 2)
     note("result", "all cheap paths failed")

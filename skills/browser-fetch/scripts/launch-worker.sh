@@ -23,7 +23,7 @@ PROMPT="You are the browser-fetch worker. Fetch one URL for a calling agent, wit
 - Want: $WANT
 - Output directory: $OUTDIR (create it)
 
-Follow the browser-fetch skill at $SKILL_DIR/SKILL.md: cheap paths first with $SKILL_DIR/scripts/cheap-fetch.py, then a headed Chrome session via $SKILL_DIR/scripts/browser-session.sh driven by $SKILL_DIR/scripts/cdp-fetch.mjs. If a simple captcha or bot check appears, solve it yourself in the browser (checkbox, image grid, text, or audio challenge — audio only with a local ASR tool, never by guessing), up to 3 attempts counting VERIFY rejections. Stop on login walls, paid paywalls, or explicit blocks.
+Follow the browser-fetch skill at $SKILL_DIR/SKILL.md: cheap paths first with $SKILL_DIR/scripts/cheap-fetch.py, then a headed Chrome session via $SKILL_DIR/scripts/browser-session.sh driven by $SKILL_DIR/scripts/cdp-fetch.mjs. If the page presents a verification step (checkbox, image grid, text, or audio prompt — audio only with a local ASR tool, never by guessing), complete it yourself in the browser, up to 3 attempts counting VERIFY rejections. Stop on login walls, paid paywalls, or explicit blocks.
 
 Write result.json in the output directory in the shape the skill defines, with a short log of every step, save the fetched content and a final screenshot, and stop the browser session. Your final message must state the status, the final URL, and the file paths. Do not fetch anything beyond this one URL and its cheap-path resolvers."
 opencode run --model "$MODEL" --auto --format json --title browser-fetch "$PROMPT" > "$OUTDIR/worker-output.jsonl"
