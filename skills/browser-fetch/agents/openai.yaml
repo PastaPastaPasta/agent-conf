@@ -1,4 +1,0 @@
-interface:
-  display_name: "Browser Fetch"
-  short_description: "Fetch a page or file with a headed browser when plain HTTP cannot retrieve it"
-  default_prompt: "Use $browser-fetch to retrieve a page or file that plain HTTP requests could not retrieve, following the skill's cheap paths first and its stop rules."

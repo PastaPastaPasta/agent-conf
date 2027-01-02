@@ -1,0 +1,4 @@
+interface:
+  display_name: "Paper Fetch"
+  short_description: "Fetch a paper or standard from a captcha-free public source"
+  default_prompt: "Use $paper-fetch to fetch a paper, standard, or spec from a captcha-free public source, trying the skill's sources in order."

@@ -13,7 +13,6 @@
  },
  "base-sdk": {},
  "capture-visual-evidence": {},
- "browser-fetch": {},
  "cloud-compute": {},
  "code-review-validator": {},
  "code-simplifier": {},
@@ -42,5 +41,6 @@
  "security-report-investigator": {},
  "sol-loop": {},
  "takeover": {},
- "ui-design": {}
+ "ui-design": {},
+ "paper-fetch": {}
 }
