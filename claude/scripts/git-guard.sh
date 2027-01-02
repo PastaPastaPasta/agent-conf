@@ -36,15 +36,53 @@ cmd=${cmd#?}
 
 # Normalize, then emit one simple command per line:
 #  - join backslash continuations;
-#  - unquote quoted words without spaces (`-c "commit.gpgsign=false"`);
+#  - drop the bodies of heredocs that a command like cat, gh or git reads as text. They
+#    stay when a pipe follows, when they have a #! line or an unquoted $(…), or when they
+#    are written to a *.sh file or to a file that runs later in the command;
+#  - unquote quoted words without spaces (`-c "commit.gpgsign=false"`), except
+#    those with < or >, which would then look like redirections; their
+#    parentheses become \x02 and \x03, so they don't look like a subshell;
 #  - replace remaining quoted strings (commit messages, heredoc $(cat …) bodies,
 #    search patterns) with Q, so their text never looks like flags;
-#  - split on ; & | ` $( and newlines.
+#  - set aside <tags>, and put them back as <T> afterwards;
+#  - drop redirections (`2>&1`, `>/dev/null`), which are neither arguments nor
+#    separators; heredoc markers and $(…) in a file name stay;
+#  - split on ; & | ` $( and newlines; a block opened right after do, then or else gets
+#    its own line, and an exit or return right after then or else stays with it.
 segs=$(printf '%s' "$cmd" | perl -0777 -pe '
+  my ($text, @lines) = ("", split /^/);
+  my $shell = qr{(?:(?<![\w./-])|(?<=bin/))(?:ba|da|k|z)?sh(?![\w./-])};  # not the repo called dash
+  my $quoted = qr/"(?:\\.|[^"\\])*"|\x27[^\x27]*\x27/;
+  while (defined(my $line = shift @lines)) {
+    $line .= shift @lines while @lines && $line =~ s/\\\n\z/ /;
+    $text .= $line;
+    while ($line =~ /(?:(?<!\S)#.*|$quoted)(*SKIP)(*FAIL)|(?<!<)<<(-?)[ \t]*(?:(["\x27])(.+?)\2|(\\?)([\w.-]+))/g) {
+      my ($tabs, $raw, $end, $pre, $post) = ($1, $2 || $4, $3 // $5, substr($line, 0, $-[0]), substr($line, $+[0]));
+      my ($last) = grep { (my $l = $lines[$_]) =~ s/\n\z//; $l =~ s/^\t+// if $tabs; $l eq $end } 0 .. $#lines;
+      next unless defined $last;
+      next if grep { /^\s*\Q$end\E\)/ } @lines[0 .. $last];  # EOF)" ends it too
+      (my $before = substr($text, 0, -length $line)) =~ s/(?<!\S)#.*|$quoted//g;
+      next if $before =~ /["\x27]/ && $pre !~ /\$\(/;  # inside a longer string
+      my $body = join "", splice @lines, 0, $last + 1;
+      my $later = join "", $post, @lines;
+      my @files = "$pre $post" =~ /(?:>[ \t]*|\btee[ \t]+(?:-a[ \t]+)?)["\x27]?([^\s"\x27<>|;&()]+)/g;
+      (my $bare = $pre) =~ s/$quoted/Q/g;
+      my $is_text = $bare =~ /(?:^|[;&|(`{]|\b(?:then|do|else)\b)[ \t]*(?:\w+=\S*[ \t]+|sudo[ \t]+)*(?:cat|tee|gh|git|jq|python3?)[ \t][^;&|(`]*\z/
+        && $post !~ /(?<!\|)\|(?!\|)/ && $body !~ /\A\s*#!/ && $bare !~ /<\(/ && $later !~ /^[ \t]*[)}][^\n|]*\|(?!\|)/m && ($raw || $body !~ /\$\(|`/)
+        && !grep { /\.(?:ba|k|z)?sh\z/ || $later =~ /(?:^|[;&|(]|(?<!\S)\.|(?:$shell|\b(?:source|exec|sudo|env|nohup|chmod)\b)[^\n;&|]*)[ \t]*["\x27]?(?:[^\s"\x27;&|]*\/)?\Q$_\E(?![\w.-])|\Q$_\E(?![\w.-])[^\n;&]*\|[^\n;&]*$shell/m } map { s/.*\///r } @files;
+      $text .= $body unless $is_text;
+    }
+  }
+  $_ = $text;
   s/\\\n/ /g;
-  s/(["\x27])([^"\x27\s]*)\1/$2/g;
+  s/(["\x27])([^"\x27\s<>]*)\1/$2 =~ tr{()}{\x02\x03}r/ge;
   s/\x27[^\x27]*\x27|"(?:\\.|[^"\\])*"/Q/gs;
-  s/[;&|`]|\$\(/\n/g')
+  s/\\?<\/?\w[^\s<>\/]*>/\x01/g;
+  s/(?<!\\)(?:(?<!\S)\d+|&)?(?:>>|>\||<>|>|(?<!<)<(?!<))(?:&[ \t]*[\d-]+|[ \t]*(?:\$(?!\()|[^\s;&|`<>()\$])+)/ /g;
+  s/\x01/<T> /g;
+  s/[;&|`]|\$\(/\n/g;
+  s/^([ \t({]*(?:do|then|else))[ \t]+(?=(?:if|for|while|until)\b)/$1\n/gm;
+  s/^([ \t({]*(?:then|else))\s+(?=(?:exit|return)\b)/$1 /gm')
 
 # Command position: segment start, optional subshell/substitution openers,
 # shell keywords, wrappers, and env assignments.
@@ -93,6 +131,8 @@ fork_re='github[^[:space:]]*[:/]pastapastapasta/platform(\.git)?/?([[:space:]]|$
 direct_re='github[^[:space:]]*[:/]dashpay/(dash|bls-signatures)(\.git)?/?([[:space:]]|$)'
 gh_re="${lead}([^[:space:]]*/)?(git|gh)([[:space:]]|\$)"
 gitd() { git -C "$dir" "$@" 2>/dev/null; }
+# Put back the parentheses that were inside quotes.
+parens() { printf '%s' "$1" | tr '\002\003' '()'; }
 # Point $dir at a `cd`/`git -C` target, relative to the current $dir.
 chdir() { case $1 in /*) dir=$1 ;; '~'*) dir=$HOME${1#\~} ;; *) dir=$dir/$1 ;; esac; }
 platform_checkout() { gitd remote -v | grep -Eiq "$dashpay_re"; }
@@ -101,7 +141,8 @@ platform_checkout() { gitd remote -v | grep -Eiq "$dashpay_re"; }
 push_urls() {
   local r=${1-} b
   if [ -z "$r" ]; then
-    b=$(gitd symbolic-ref -q --short HEAD) || return 0
+    # No branch on a detached HEAD, where `git push --tags` still goes to origin.
+    b=$(gitd symbolic-ref -q --short HEAD)
     r=$(gitd config "branch.$b.pushRemote" || gitd config remote.pushDefault || gitd config "branch.$b.remote" || echo origin)
   fi
   case $r in */* | *:*) echo "$r" ;; *) gitd remote get-url --push --all "$r" ;; esac
@@ -109,7 +150,7 @@ push_urls() {
 
 remote_reason() {
   local tok i a pre next="" remote="" refs=0 kept=0 delete=0 urls repo="" head="" owner
-  read -ra tok <<<"$seg"
+  read -ra tok <<<"$(parens "${seg//[()]/ }")"  # subshell parentheses are not part of a word
   for ((i = 0; i < ${#tok[@]}; i++)); do case ${tok[i]} in git | */git | gh | */gh) break ;; esac; done
   [ "$i" -lt "${#tok[@]}" ] || return 0
   # An override counts only in front of the command, not in a trailing comment.
@@ -174,19 +215,51 @@ remote_reason() {
   else platform_checkout || return 0; fi
   case $head in
     *:*) grep -Eiq '^dashpay:' <<<"$head" || echo "$fork_pr" ;;
-    "") push_urls "" | grep -Eiq "$fork_re" && echo "$fork_pr" ;;
+    "") gitd symbolic-ref -q HEAD >/dev/null && push_urls "" | grep -Eiq "$fork_re" && echo "$fork_pr" ;;
   esac
   return 0  # a bare --head <branch> names a branch on the base repo, dashpay/platform
 }
 
-cd_re='^[[:space:]({]*(cd|pushd)([[:space:]]+([^[:space:]]+))?([[:space:]]|$)'
+cd_re='^[[:space:]({]*((if|elif|while|until|do|then|else)[[:space:]]+)?(cd|pushd)([[:space:]]+([^[:space:]]+))?([[:space:]]|$)'
+block_re='^[[:space:]({]*((do|then|else)[[:space:]]+)?(if|for|while|until|else|elif|fi|done)([^[:alnum:]_-]|$)'
+# Follow `cd` so rules 3 and 4 inspect the checkout the command actually runs in. A branch or
+# loop may not run, so $dirs holds every directory (one per line) the segment could run in.
+# Per open block: what opened it, `before` at its start, `after` at the end of its earlier
+# branches, `skip` while it may be that no branch runs, `gone` when this branch exits.
+dirs=$dir kind=() before=() after=() skip=() gone=() depth=0
+# Each directory once, without name/.. in it.
+tidy() { awk 'NF { while (sub(/\/[^\/.$][^\/$]*\/\.\.(\/|$)/, "/")) {}; sub(/\/+$/, ""); if ($0 == "") $0 = "/"; if (!seen[$0]++) print }'; }
 while IFS= read -r seg; do
   has() { printf '%s' "$seg" | grep -Eiq -e "$1"; }
   reason=""
-  # Follow `cd` so rules 3 and 4 inspect the checkout the command actually runs in.
-  if [[ $seg =~ $cd_re ]]; then
-    chdir "${BASH_REMATCH[3]:-$HOME}"
+  if [[ $seg =~ $block_re ]]; then
+    b=$((depth - 1)) word=${BASH_REMATCH[3]}
+    case $word:${kind[b < 0 ? 0 : b]-} in
+      if:* | for:* | while:* | until:*)
+        kind[depth]=$word before[depth]=$dirs after[depth]="" skip[depth]=1 gone[depth]=""
+        depth=$((depth + 1)) ;;
+      else:if | elif:if | fi:if | done:for | done:while | done:until)
+        if [ $depth -gt 0 ]; then
+          [ -n "${gone[b]}" ] || after[b]+=$dirs$'\n'
+          dirs=${before[b]} gone[b]=""
+          case $word in
+            else) skip[b]="" ;;
+            fi | done)
+              depth=$b
+              dirs=$(printf '%s\n' "${skip[b]:+$dirs}" "${after[b]}" | tidy)
+              [ -n "$dirs" ] || dirs=${before[b]} ;;
+          esac
+        fi ;;
+    esac
   fi
+  if [[ $seg =~ $cd_re ]]; then
+    to=$(parens "${BASH_REMATCH[5]:-$HOME}")
+    # The start of this block wasn't recognised (`case x in a) if …`): the cd may not run.
+    was=""
+    case ${BASH_REMATCH[2]} in do | then | else) [ $depth -gt 0 ] || was=$dirs ;; esac
+    dirs=$({ echo "$was"; while IFS= read -r dir; do chdir "$to"; echo "$dir"; done <<<"$dirs"; } | tidy)
+  fi
+  if [[ $depth -gt 0 && ${kind[depth - 1]} = if && $seg =~ ^[[:space:]]*(then|else)[[:space:]]+(exit|return)([[:space:]]|$) ]]; then gone[depth - 1]=1; fi
   if has "${lead}git${gitopt}[[:space:]]+(add|stage)${args}[[:space:]]+(-[A-Za-z]*[Au][A-Za-z]*|--all|--update|\.|\./|:/|\*)${end}" || \
      has "${lead}git${gitopt}[[:space:]]+commit${args}[[:space:]]+(-[A-Za-z]*a[A-Za-z]*|--all)${end}"; then
     reason=$staging
@@ -200,7 +273,9 @@ while IFS= read -r seg; do
        has "${lead}(unset|env)${args}[[:space:]]+(-u[[:space:]]*|--unset=?)?${cfgvar}${end}"; then
     reason=$signing
   elif [[ $seg =~ $gh_re ]]; then
-    reason=$(remote_reason)
+    while IFS= read -r dir; do
+      [ -n "$reason" ] || reason=$(remote_reason)
+    done <<<"$dirs"
   fi
   if [ -n "$reason" ]; then printf 'Blocked: %s\n' "$reason" >&2; exit 2; fi
 done <<<"$segs"

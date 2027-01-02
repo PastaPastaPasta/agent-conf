@@ -1,5 +1,6 @@
 """Cases for claude/scripts/git-guard.sh: 2 = blocked, 0 = allowed."""
 import atexit, json, pathlib, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 GUARD = pathlib.Path(__file__).resolve().parent.parent / "claude/scripts/git-guard.sh"
 
@@ -54,6 +55,26 @@ CASES = [
     (0, "git commit -S -m msg"),
     (0, "echo $GIT_CONFIG_COUNT"),
     (0, "env | grep GIT_CONFIG_"),
+    # redirections
+    (2, "git add -A 2>&1"),
+    (2, "git add . >/dev/null"),
+    (2, "git commit -a -m msg 2>&1 | tail -3"),
+    (2, "git add 2>/dev/null -A"),
+    (0, "git add foo.txt 2>&1"),
+    (2, "> /dev/null git add -A"),
+    (2, "> /dev/null git commit --no-gpg-sign -m msg"),
+    (0, "git diff > ./-A"),
+    (0, "git commit -F - <<'EOF'\nfix: a > b\nEOF"),
+    # > and < inside a word are not redirections
+    (2, 'git commit --author="Foo<f@x.y>" -a -m msg'),
+    (2, 'git commit -m "<wip>" --no-gpg-sign'),
+    (2, 'git commit -m "a=>" -a'),
+    (2, "git commit -m \\<wip\\> -a"),
+    (2, "echo x > $(git add -A)"),
+    (2, "git commit -m wip\\> --no-gpg-sign"),
+    (0, "cat > /tmp/b.md <<'EOF'\ngit config user.signingkey <key>\nEOF"),
+    (0, "cat > /tmp/b.md <<'EOF'\n> Never git add -A here\nEOF"),
+    (0, "cat > /tmp/b.md <<'EOF'\n<li>Never git add -A</li>\nEOF"),
     # review round 1: quoted text is not flags
     (0, 'git commit -m "fix: block --no-gpg-sign in the guard"'),
     (0, 'git commit -m "docs: explain git add -A and -u rules"'),
@@ -139,6 +160,8 @@ REPOS = {  # name: (HEAD branch, {remote: url}, branch's tracking remote)
     "evo": ("feat/e", {"origin": "git@github.com:dashpay/dash-evo-tool.git"}, "origin"),
     "dash3": ("feat/p", {"origin": "git@github.com:PastaPastaPasta/dash.git"}, "origin"),
     "dash4": ("feat/q", {"origin": "git@github.com:dashpay/dash.git"}, "origin"),
+    "dash5": ("feat/x", {"up(stream)": "git@github.com:dashpay/dash.git"}, "up(stream)"),
+    "dash(6)": ("feat/x", {"origin": "git@github.com:dashpay/dash.git"}, "origin"),
 }
 PUSHURLS = {"dash3": "git@github.com:dashpay/dash.git", "dash4": "git@github.com:PastaPastaPasta/dash.git"}
 for name, (branch, remotes, track) in REPOS.items():
@@ -150,6 +173,16 @@ for name, (branch, remotes, track) in REPOS.items():
         subprocess.run(["git", "-C", str(d), "config", f"branch.{branch}.remote", track], check=True)
     if name in PUSHURLS:
         subprocess.run(["git", "-C", str(d), "config", "remote.origin.pushurl", PUSHURLS[name]], check=True)
+# "detached" is the dash layout without a current branch.
+d = TMP / "detached"
+subprocess.run(["git", "clone", "-q", "--bare", str(TMP / "dash"), str(d)], check=True, stderr=subprocess.DEVNULL)
+subprocess.run(["git", "-C", str(d), "config", "remote.origin.url", REPOS["dash"][1]["origin"]], check=True)
+(d / "HEAD").write_text("0" * 39 + "1\n")
+d2 = TMP / "detached2"  # the same for plat2, where origin is the platform fork
+subprocess.run(["git", "clone", "-q", "--bare", str(TMP / "plat2"), str(d2)], check=True, stderr=subprocess.DEVNULL)
+subprocess.run(["git", "-C", str(d2), "config", "remote.origin.url", REPOS["plat2"][1]["origin"]], check=True)
+subprocess.run(["git", "-C", str(d2), "remote", "add", "upstream", DASHPAY], check=True)
+(d2 / "HEAD").write_text("0" * 39 + "1\n")
 P = TMP / "plat"
 
 FORK_CASES = [  # (want, command, cwd)
@@ -193,7 +226,11 @@ FORK_CASES = [  # (want, command, cwd)
     (0, "gh api repos/dashpay/platform/pulls -f head=feat/x -f base=v5.1-dev", "plat"),
     (0, "gh api repos/dashpay/platform/pulls/5611", "plat"),
     (0, "gh pr create --fill", "plat-y"),
+    (2, "git push 2>&1", "plat"),
+    (2, "(git push fork)", "plat"),
+    (0, "cat > /tmp/b.md <<'EOF'\ngh pr create --repo dashpay/platform --head <branch>\nEOF", "plat"),
     (0, "git push", "plat-y"),
+    (0, "git push 2>&1", "plat-y"),
     (0, "git push upstream feat/z", "plat2"),
     (0, "git push origin main", "other"),
     (0, "gh pr checks 5611 --repo dashpay/platform", "plat"),
@@ -229,6 +266,142 @@ DIRECT_CASES = [  # rule 4: (want, command, cwd)
     (2, "git push ssh://git@ssh.github.com:443/dashpay/dash.git feat/x", "evo"),
     (2, "git push origin feat/p", "dash3"),
     (2, "git push", "dash3"),
+    # redirections are not arguments
+    (2, "git push 2>&1", "dash2"),
+    (2, "git push 2>&1 | tail -5", "dash2"),
+    (2, "git push 2>/dev/null", "dash2"),
+    (2, "git push >/tmp/out 2>&1", "dash2"),
+    (2, "git push > /tmp/out", "dash2"),
+    (2, "git push >> /tmp/out", "dash2"),
+    (2, "git push &>/tmp/out", "dash2"),
+    (2, "git push </dev/null", "dash2"),
+    (2, "2>/tmp/err git push", "dash2"),
+    (2, "git push 2>&1 origin feat/x", "dash"),
+    (2, "git push -u origin HEAD 2>&1 && echo ok", "dash"),
+    (2, "git push origin feat/x2>&1", "dash"),
+    (2, "git push > /tmp/p-$(date +%s).log 2>&1", "dash2"),
+    (2, "git push > $HOME/push.log", "dash2"),
+    (2, 'git push -o "a>" origin feat/x', "dash"),
+    (2, 'echo "=>" $(git push origin feat/x)', "dash"),
+    (0, "cat > /tmp/b.md <<'EOF'\n> please git push origin feat/x\nEOF", "dash"),
+    (0, "cat > /tmp/b.md <<'EOF'\n<li>Run git push origin</li>\nEOF", "dash"),
+    (0, "git push 2>&1", "dash"),
+    (0, "git push fork feat/x 2>&1 | tail -5", "dash"),
+    (0, "DASH_DIRECT_PUSH_OK=1 git push 2>&1", "dash2"),
+    (0, "git push --dry-run 2>&1", "dash2"),
+    (0, f"for i in 1; do cd {TMP / 'evo'} && git push -q 2>&1 | tail -1; done", "dash2"),
+    (2, f"for i in 1; do cd {TMP / 'dash2'} && git push -q 2>&1 | tail -1; done", "evo"),
+    # subshells and groups
+    (2, "(git push origin feat/x)", "dash"),
+    (2, "( git push origin )", "dash"),
+    (2, "(git push origin)", "dash"),
+    (2, "{ git push origin feat/x; }", "dash"),
+    (2, "out=$(git push origin 2>&1)", "dash"),
+    (2, f"(cd {D} && git push origin)", "other"),
+    (0, "(git push fork)", "dash"),
+    (0, f"(cd {D} && git push fork)", "other"),
+    # a cd in a branch or loop counts only inside it
+    (2, f"if false; then cd {TMP / 'evo'}; fi; git push origin main", "dash"),
+    (2, f"if [ -d x ]; then cd {TMP / 'evo'}; else git push origin main; fi", "dash"),
+    (2, f"if a; then if b; then cd {TMP / 'evo'}; fi; git push origin main; fi", "dash"),
+    (2, f"for d in x; do cd {TMP / 'evo'}; done; git push origin main", "dash"),
+    (2, f"if [ -d x ]; then cd {D}; git push origin main; fi", "evo"),
+    (0, f"if [ -d x ]; then cd {TMP / 'evo'}; git push origin main; fi", "dash"),
+    (2, f"cd {D}; if true; then echo; fi; git push origin main", "evo"),
+    (2, f"if true; then cd {D}; fi; git push origin main", "evo"),
+    (2, f"for d in x; do cd {D}; done; git push origin main", "evo"),
+    (0, f"if true; then cd {D}; fi; cd {TMP / 'evo'}; git push origin main", "evo"),
+    (0, f"if true; then cd {TMP / 'evo'}; fi; git push origin main", "evo"),
+    (0, f"if [ -d x ]; then cd {D} && git status; else git push origin main; fi", "evo"),
+    (0, f"if [ -d x ]; then cd {D}; elif [ -d y ]; then cd {TMP / 'evo'} && git push origin main; fi", "evo"),
+    (0, f"if a; then cd {D}; fi; if b; then cd {TMP / 'evo'} && git push origin main; fi", "evo"),
+    (0, f"for d in 1; do cd {D}; done; for d in 1; do cd {TMP / 'evo'} && git push origin main; done", "evo"),
+    (2, f"if a; then cd {D}; else cd {TMP / 'evo'}; fi; git push origin main", "evo"),
+    (2, f"if a; then cd {TMP / 'evo'}; elif b; then cd {D}; else true; fi; git push origin main", "evo"),
+    (2, f"if a; then cd {TMP}; fi; cd dash; git push origin main", "evo"),
+    (2, f"if cd {D}; then git push origin feat/x; fi", "evo"),
+    (2, f"if false; then echo; elif cd {D}; then git push origin feat/x; fi", "evo"),
+    (2, f"while cd {D}; do git push origin feat/x; break; done", "evo"),
+    # heredoc bodies are text, unless a shell gets them
+    (0, "cat > /tmp/b.md <<'EOF'\ngit push 2>&1\nEOF", "dash2"),
+    (0, "cat <<EOF > /tmp/b.md\ngit push origin feat/x > /tmp/log\nEOF", "dash"),
+    (0, "cat > /tmp/b.md <<-\\EOF\n\tgit push origin feat/x\n\tEOF", "dash"),
+    (0, "cat > /tmp/b.md <<'EOF'\nDon't run `git push origin feat/x` here\nEOF", "dash"),
+    (0, "gh pr comment 1 --body \"$(cat <<'EOF'\nRan:\ngit push 2>&1\nEOF\n)\"", "dash2"),
+    (0, f"cat <<'EOF' > /tmp/a\nif we check\nEOF\ncd {TMP / 'evo'}\ncat <<'EOF' > /tmp/b\ndone\nEOF\ngit push origin main", "dash"),
+    (2, "cat > /tmp/b.md <<'EOF'\nDon't\nEOF\ngit push origin feat/x", "dash"),
+    (2, "cat <<A <<'B' > /tmp/b.md\none\nA\ntwo\nB\ngit push origin feat/x", "dash"),
+    (2, "cat <<'EOF' > /tmp/b.md\ntext\nEOF2\ngit push origin feat/x", "dash"),
+    (2, "bash <<'EOF'\ngit push origin feat/x\nEOF", "dash"),
+    (2, "cat <<'EOF' | sh\ngit push origin feat/x\nEOF", "dash"),
+    (2, "cat > /tmp/p.sh <<'EOF'\ngit push origin feat/x\nEOF", "dash"),
+    (2, "cat > /tmp/p <<'EOF'\n#!/bin/bash\ngit push origin feat/x\nEOF", "dash"),
+    (2, "cat <<EOF\n$(git push origin feat/x)\nEOF", "dash"),
+    (2, "cat <<<EOF\ngit push origin feat/x\nEOF", "dash"),
+    # a << in quotes or a comment starts nothing
+    (2, "sed -n \"/<<'EOF'/,/^EOF/p\" x.txt\ngit push origin feat/x\ngh pr comment 1 --body \"$(cat <<'EOF'\nhi\nEOF\n)\"", "dash"),
+    (2, "# body goes through <<EOF below\ngit push origin feat/x\ncat <<EOF\nhi\nEOF", "dash"),
+    (2, "git commit -m 'handle <<EOF markers'\ngit push origin feat/x\ngh pr edit 1 --body-file - <<EOF\nhi\nEOF", "dash"),
+    (2, "cat <<'EOF'\nmake \\\nEOF\ngit push origin feat/x\ncat <<'EOF'\nx\nEOF", "dash"),
+    # only commands that read text make a body text
+    (2, "sudo su - agent <<'EOF'\ngit push origin feat/x\nEOF", "dash"),
+    (2, "docker exec -i c ash <<'EOF'\ngit push origin feat/x\nEOF", "dash"),
+    (2, "$SHELL <<'EOF'\ngit push origin feat/x\nEOF", "dash"),
+    (2, ". /dev/stdin <<'EOF'\ngit push origin feat/x\nEOF", "dash"),
+    (2, "cat <<'EOF' |\ngit push origin feat/x\nEOF\nbash", "dash"),
+    (2, "cat > /tmp/run <<'EOF'\ngit push origin feat/x\nEOF\nbash /tmp/run", "dash"),
+    (2, "cat > /tmp/run <<'EOF'\ngit push origin feat/x\nEOF\nchmod +x /tmp/run && /tmp/run", "dash"),
+    (2, "cat <<'EOF' > \"$D/run\"\ngit push origin feat/x\nEOF\ntimeout 60 bash \"$D/run\" 2>&1 | tail", "dash"),
+    (2, "tee /tmp/run <<'EOF' >/dev/null\ngit push origin feat/x\nEOF\n/tmp/run", "dash"),
+    (0, "cat > /tmp/b.md <<'EOF'\ngit push origin feat/x\nEOF\ngh pr create --body-file /tmp/b.md; cat /tmp/b.md", "dash"),
+    (0, "gh pr create --repo dashpay/dash --title 'a (b)' \\\n  --body-file - <<'EOF'\ngit add -A\ngit push origin feat/x\nEOF", "dash"),
+    (0, "git commit -q -F - <<'EOF' && git log -1\nfix: x\n\ngit push origin feat/x\nEOF", "dash"),
+    (0, "if true; then cat > ~/workspace/dash/notes.md <<'EOF'\ngit push origin feat/x\nEOF\nfi", "dash"),
+    (2, "cat > /tmp/run <<'EOF' && bash /tmp/run\ngit push origin feat/x\nEOF", "dash"),
+    (2, "cat > /tmp/run <<'EOF'; chmod +x /tmp/run; /tmp/run\ngit push origin feat/x\nEOF", "dash"),
+    (2, "cat > /tmp/d/run <<'EOF'\ngit push origin feat/x\nEOF\ncd /tmp/d && bash run", "dash"),
+    (2, "{ cat <<'EOF'\ngit push origin feat/x\nEOF\n} | bash", "dash"),
+    (2, "bash <(cat <<'EOF'\ngit push origin feat/x\nEOF\n)", "dash"),
+    (2, "cat > /tmp/hook <<-'EOF'\n\t#!/bin/bash\n\tgit push origin feat/x\n\tEOF", "dash"),
+    (2, "git commit -m \"$(cat <<'EOF'\nfix: x\nEOF)\"\ngit push origin feat/x\ngh pr create --body \"$(cat <<'EOF'\nhi\nEOF\n)\"", "dash"),
+    (2, "git commit -m \"docs: heredocs\n\ncat <<EOF is fine\"\ngit push origin feat/x\ncat <<EOF\nhi\nEOF", "dash"),
+    (0, "gh pr create --title \"x\" --body \"$(cat <<'EOF'\nDon't:\ngit push origin feat/x\nEOF\n)\" && gh pr view", "dash"),
+    (2, "node <<'JS'\nrequire('child_process').execSync(`git push origin feat/x`)\nJS", "dash"),
+    (2, "cat > /tmp/run <<'EOF'\ngit push origin feat/x\nEOF\ncat /tmp/run | bash", "dash"),
+    (2, "cat > /tmp/run <<'EOF'\ngit push origin feat/x\nEOF\ncat /tmp/run | sudo /bin/sh -s", "dash"),
+    (2, "cat > /tmp/run <<'EOF'\ngit push origin feat/x\nEOF\n/usr/bin/bash < /tmp/run", "dash"),
+    (0, "cat > /tmp/notes <<'EOF'\ngit push origin feat/x\nEOF\ncat /tmp/notes | head -3", "dash"),
+    (0, "cat > /tmp/notes <<'EOF'\ngit push 2>&1\nEOF\ngh pr create --repo dashpay/dash --body-file /tmp/notes", "dash2"),
+    (0, "cat > /tmp/b.md <<'EOF'\ngit push origin feat/x\nEOF\ngit -C ~/w/dash commit -F /tmp/b.md", "dash"),
+    # blocks whose start is hidden, nested blocks, and an else
+    (2, f"case $1 in\n a) if x; then cd {TMP / 'evo'}; fi ;;\nesac\ngit push origin feat/x", "dash"),
+    (2, f"time for i in 1; do cd {TMP / 'evo'}; make; done; git push origin feat/x", "dash"),
+    (2, f"f() {{ if x; then cd {TMP / 'evo'}; fi; }}; git push origin feat/x", "dash"),
+    (2, f"! if x; then cd {TMP / 'evo'}; fi; git push origin feat/x", "dash"),
+    (2, f"select y in a; do cd {TMP / 'evo'}; done; git push origin feat/x", "dash"),
+    (2, f"if a; then cd {TMP / 'evo'}; else if b; then git push origin feat/x; fi; fi", "dash"),
+    (0, f"if [ -d f ]; then\n  cd {TMP / 'evo'}\nelse\n  git clone x f\n  cd {TMP / 'evo'}\nfi\ngit push origin feat/x", "dash"),
+    (0, f"if a; then cd {TMP / 'evo'}; elif b; then cd {TMP / 'evo'}; else exit 1; fi; git push origin main", "dash"),
+    (0, f"if a; then\n  cd {TMP / 'evo'}\nelse\n  exit 1\nfi\ngit push origin main", "dash"),
+    (2, f"if a; then exit 0; else exit 1; fi; git push origin main", "dash"),
+    (2, f"if a; then cd {TMP / 'evo'} || exit 1; else cd {D} || exit 1; fi; git push origin main", "evo"),
+    (2, f"if a; then cd {TMP / 'evo'}; cd ../dash; fi; git push origin main", "evo"),
+    (2, f"for i in 1 2; do\n cd {D}\n case $i in\n  1) if x; then exit 1; fi ;;\n esac\n git push origin feat/x\ndone", "evo"),
+    (2, "cat > n.md <<EOF\n`date`\nif it breaks\nthen exit\nEOF\ngit push origin feat/x", "dash"),
+    (0, 'cd "$WT" && make && cd .. && git push origin feat/x', "dash"),
+    (2, "; ".join(["if a; then cd src; cd ..; fi"] * 14) + "; git push origin main", "dash"),
+    # odd redirections, and parentheses in quotes
+    (2, "> /tmp/out git push origin feat/x", "dash"),
+    (2, "git push </dev/null>/tmp/out", "dash2"),
+    (2, "git push <>/tmp/rw", "dash2"),
+    (2, "git push 2>& 1", "dash2"),
+    (2, 'git push "up(stream)" feat/x', "dash5"),
+    (2, f'git -C "{TMP}/dash(6)" push origin feat/x', "evo"),
+    (2, f'cd "{TMP}/dash(6)" && git push origin feat/x', "evo"),
+    # a detached HEAD pushes tags to origin
+    (2, "git push --tags", "detached"),
+    (2, "git push origin v1", "detached"),
+    (0, "gh pr create --help", "detached2"),
     (0, "git push origin feat/q", "dash4"),
     (0, "env DASH_DIRECT_PUSH_OK=1 git push origin feat/x", "dash"),
     (0, "DASH_DIRECT_PUSH_OK=1 git push origin feat/x", "dash"),
@@ -246,13 +419,12 @@ DIRECT_CASES = [  # rule 4: (want, command, cwd)
     (0, "gh pr create --repo dashpay/dash --head PastaPastaPasta:feat/x --base develop", "dash"),
 ]
 
-failed = 0
+checks = []
 def check(want, payload, label):
-    global failed
-    got = subprocess.run([str(GUARD)], input=json.dumps(payload), text=True, capture_output=True).returncode
-    if got != want:
-        print(f"FAIL want={want} got={got}: {label}")
-        failed += 1
+    checks.append((want, payload, label))
+
+def run(payload):
+    return subprocess.run([str(GUARD)], input=json.dumps(payload), text=True, capture_output=True).returncode
 
 for want, cmd in CASES:
     check(want, {"tool_input": {"command": cmd}}, cmd)
@@ -265,6 +437,11 @@ check(2, {"tool_input": {"command": ["git", "push", "fork", "feat/x"]}, "cwd": s
 check(0, {"tool_input": {"command": ["git", "push", "origin", "feat/x"]}, "cwd": str(P)}, "codex argv ok")
 check(0, {"tool_input": {"command": ["apply_patch", "*** Begin Patch\n git add -A\n git push fork feat/x\n"]}, "cwd": str(P)}, "codex apply_patch")
 check(2, {"tool_input": {"command": ["git", "push", "origin", "feat/x"]}, "cwd": str(D)}, "codex git argv, dashpay/dash")
-total = len(CASES) + len(FORK_CASES) + len(DIRECT_CASES) + 6
-print(f"git-guard: {total - failed}/{total} cases pass")
+failed = 0
+with ThreadPoolExecutor(8) as pool:
+    for (want, _, label), got in zip(checks, pool.map(run, [payload for _, payload, _ in checks])):
+        if got != want:
+            print(f"FAIL want={want} got={got}: {label}")
+            failed += 1
+print(f"git-guard: {len(checks) - failed}/{len(checks)} cases pass")
 sys.exit(1 if failed else 0)
