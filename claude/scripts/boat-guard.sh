@@ -10,6 +10,8 @@
 #   5. `fbox new` / `fbox run` with `--cloud` bypasses the local fleet: drop `--cloud`
 #      so `fbox` tries local hosts first and falls back to Boat automatically (set
 #      FBOX_CLOUD_OK=1 only if off-LAN isolation is explicitly required).
+#   6. Max 2 concurrent Boat.dev sandboxes per thread (`--count > 2` is blocked here;
+#      live per-thread count is enforced by `bin/boat-cli-guard`).
 # Used by Claude (settings.json) and Codex (~/.codex/hooks.json); tests in tests/test_boat_guard.py.
 set -u
 
@@ -34,7 +36,7 @@ exported_cloud_ok=0
 
 check_seg() {
   local seg=$1
-  local tok i bin="" sub="" has_help=0 has_xlarge=0 has_no_autostop=0 has_from=0 has_type=0 has_cloud=0
+  local tok i bin="" sub="" has_help=0 has_xlarge=0 has_no_autostop=0 has_from=0 has_type=0 has_cloud=0 has_count=0 req_count=1
   local has_direct_ok=$exported_direct_ok has_cloud_ok=$exported_cloud_ok next="" a
 
   read -ra tok <<<"$seg"
@@ -98,6 +100,11 @@ check_seg() {
         next=""
         has_from=1
         continue ;;
+      count)
+        next=""
+        has_count=1
+        req_count=$a
+        continue ;;
       skip)
         next=""
         continue ;;
@@ -111,9 +118,13 @@ check_seg() {
         [ "${a#*=}" = "xlarge" ] && has_xlarge=1 ;;
       --from) next=from ;;
       --from=*) has_from=1 ;;
+      --count) next=count ;;
+      --count=*)
+        has_count=1
+        req_count=${a#*=} ;;
       --no-auto-stop) has_no_autostop=1 ;;
       --cloud) has_cloud=1 ;;
-      --api-url | --org | --key-file | --ttl | --name | --host | --os | --arch | --cpus | --memory-mib | --push | --timeout | --env | --label | --count)
+      --api-url | --org | --key-file | --ttl | --name | --host | --os | --arch | --cpus | --memory-mib | --push | --timeout | --env | -e | --label)
         next=skip ;;
       -*) ;;
       *)
@@ -136,6 +147,11 @@ check_seg() {
         fi
         if [ "$has_from" -eq 1 ] && [ "$has_type" -eq 0 ]; then
           block '`boat --from <snapshot>` must pass an explicit `--type large` (or `default`/`small`) so older `xlarge` snapshots do not inherit `xlarge`.'
+        fi
+        if [ "$has_count" -eq 1 ]; then
+          if ! [[ "$req_count" =~ ^[0-9]+$ ]] || [ "$req_count" -lt 1 ] || [ "$req_count" -gt 2 ]; then
+            block "--count must be between 1 and 2 (requested $req_count; max 2 concurrent Boat.dev sandboxes per thread). Use minimal necessary compute and confirm shutdown of finished boxes first."
+          fi
         fi
         if [ "$sub" != "fork" ] && [ "$has_from" -eq 0 ] && [ "$has_direct_ok" -eq 0 ]; then
           block 'do not call `boat new`/`boat run` directly for plain VMs — use `fbox new` / `fbox run`, which places on the local fleet first and falls back to Boat automatically when full. (Set BOAT_DIRECT_OK=1 only if off-LAN isolation is explicitly required.)'

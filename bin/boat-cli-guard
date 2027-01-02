@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # boat-cli-guard: CLI wrapper for `boat` (delegating to the real binary).
-# Enforces the same Boat.dev / fbox guardrails across EVERY harness (Claude, Codex,
-# Antigravity, subagents, bash loops). When `fbox` falls back to boat.dev automatically,
-# it sets FBOX_INTERNAL_BOAT=1 and skips the guardrails. `new` and `fork` get project, thread and
-# host labels, so Boat can report cost per thread.
+# Enforces Boat.dev / fbox guardrails across EVERY harness (Claude, Codex,
+# Antigravity, subagents, bash loops) and `fbox` fallback:
+#   - max 2 concurrent running/pending Boat.dev sandboxes per T3 thread
+#   - no `--type xlarge`, no `--no-auto-stop`, explicit `--type` with `--from`
+#   - plain `boat new`/`run` must go through `fbox` first
+#   - auto-labels `new` and `fork` with `thread`, `project`, and `host`
 set -eu
+
+MAX_PER_THREAD=2
 
 is_self_wrapper() {
   local cand=$1
@@ -29,59 +33,54 @@ find_real_boat() {
   exit 127
 }
 
+sanitize_label() {
+  printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9._-' '-' | cut -c1-120
+}
+
 REAL_BOAT=$(find_real_boat)
 
-owner_labels() {
-  local project
-  project=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
-  project=${project%/.git}
-  printf 'project=%s\n' "${project##*/}"
-  printf 'thread=%s\n' "${T3CODE_THREAD_ID:-}"
-  printf 'host=%s\n' "$(hostname -s 2>/dev/null || true)"
-}
-
-run_boat() {
-  local arg prev="" sub_at=0 n=0 given=" " count=0 label value
-  for arg in "$@"; do
-    n=$((n + 1))
-    [ "$arg" = "--" ] && break
-    case $prev in
-      --label) given="$given${arg%%=*} "; count=$((count + 1)); prev=""; continue ;;
-      --api-url | --org | --key-file) prev=""; continue ;;
-    esac
-    prev=$arg
-    case $arg in
-      --label=*) arg=${arg#--label=}; given="$given${arg%%=*} "; count=$((count + 1)) ;;
-      -*) ;;
-      *) [ "$sub_at" -ne 0 ] || { sub_at=$n; [ "$arg" = "new" ] || [ "$arg" = "fork" ] || break; } ;;
-    esac
-  done
-  [ "$sub_at" -ne 0 ] || exec "$REAL_BOAT" "$@"
-  case ${!sub_at} in new | fork) ;; *) exec "$REAL_BOAT" "$@" ;; esac
-  local labels=()
-  while IFS= read -r label; do
-    value=$(printf '%s' "${label#*=}" | LC_ALL=C tr -c 'A-Za-z0-9._-' '-' | cut -c1-120)
-    [ -n "$value" ] && [ "$count" -lt 20 ] || continue
-    case $given in *" ${label%%=*} "*) continue ;; esac
-    labels+=(--label "${label%%=*}=$value")
-    count=$((count + 1))
-  done < <(owner_labels)
-  exec "$REAL_BOAT" "${@:1:$sub_at}" ${labels[@]+"${labels[@]}"} "${@:$((sub_at + 1))}"
-}
-
-if [ "${FBOX_INTERNAL_BOAT:-0}" = "1" ]; then
-  run_boat "$@"
-fi
-
 sub=""
+sub_at=0
 has_help=0
 has_xlarge=0
 has_no_autostop=0
 has_from=0
 has_type=0
+has_count=0
+has_keep=0
+req_count=1
+has_label_thread=0
+has_label_project=0
+has_label_host=0
+label_count=0
+bad_thread_label=0
+resume_target=""
+global_opts=()
 next=""
+n=0
+thread_id=$(sanitize_label "${T3CODE_THREAD_ID:-}")
+
+record_label() {
+  local lv=$1
+  label_count=$((label_count + 1))
+  case $lv in
+    *=*)
+      local k=${lv%%=*}
+      local v=${lv#*=}
+      case $k in
+        thread)
+          has_label_thread=1
+          if [ -n "$thread_id" ] && [ "$v" != "$thread_id" ]; then
+            bad_thread_label=1
+          fi ;;
+        project) has_label_project=1 ;;
+        host) has_label_host=1 ;;
+      esac ;;
+  esac
+}
 
 for a in "$@"; do
+  n=$((n + 1))
   case $next in
     type)
       next=""
@@ -91,6 +90,19 @@ for a in "$@"; do
     from)
       next=""
       has_from=1
+      continue ;;
+    count)
+      next=""
+      has_count=1
+      req_count=$a
+      continue ;;
+    label)
+      next=""
+      record_label "$a"
+      continue ;;
+    global)
+      next=""
+      global_opts+=("$a")
       continue ;;
     skip)
       next=""
@@ -105,13 +117,29 @@ for a in "$@"; do
       [ "${a#*=}" = "xlarge" ] && has_xlarge=1 ;;
     --from) next=from ;;
     --from=*) has_from=1 ;;
+    --count) next=count ;;
+    --count=*)
+      has_count=1
+      req_count=${a#*=} ;;
+    --label) next=label ;;
+    --label=*)
+      record_label "${a#--label=}" ;;
+    --api-url | --org | --key-file)
+      global_opts+=("$a")
+      next=global ;;
+    --api-url=* | --org=* | --key-file=*)
+      global_opts+=("$a") ;;
     --no-auto-stop) has_no_autostop=1 ;;
-    --api-url | --org | --key-file | --ttl | --name | --push | --timeout | --env | --label | --count)
+    --keep) has_keep=1 ;;
+    --ttl | --name | --push | --timeout | --env | -e)
       next=skip ;;
     -*) ;;
     *)
       if [ -z "$sub" ]; then
         sub=$a
+        sub_at=$n
+      elif [ "$sub" = "resume" ] && [ -z "$resume_target" ]; then
+        resume_target=$a
       fi ;;
   esac
 done
@@ -131,11 +159,197 @@ if [ "$has_help" -eq 0 ]; then
         echo "Blocked by boat-guard: --from <snapshot> must pass an explicit --type large (or default/small) so older xlarge snapshots do not inherit xlarge." >&2
         exit 2
       fi
-      if [ "$sub" != "fork" ] && [ "$has_from" -eq 0 ] && [ "${BOAT_DIRECT_OK:-0}" != "1" ]; then
+      if [ "$has_count" -eq 1 ]; then
+        if ! [[ "$req_count" =~ ^[0-9]+$ ]] || [ "$req_count" -lt 1 ] || [ "$req_count" -gt "$MAX_PER_THREAD" ]; then
+          echo "Blocked by boat-guard: --count must be between 1 and $MAX_PER_THREAD (requested $req_count; max $MAX_PER_THREAD concurrent Boat.dev sandboxes per thread)." >&2
+          exit 2
+        fi
+      fi
+      if [ "${FBOX_INTERNAL_BOAT:-0}" != "1" ] && [ "$sub" != "fork" ] && [ "$has_from" -eq 0 ] && [ "${BOAT_DIRECT_OK:-0}" != "1" ]; then
         echo "Blocked by boat-guard: do not call \`boat $sub\` directly for plain VMs — use \`fbox $sub\`, which runs on the local fleet first and falls back to boat.dev automatically when full. (Set BOAT_DIRECT_OK=1 only if off-LAN isolation is explicitly required.)" >&2
         exit 2
       fi ;;
   esac
+
+  case $sub in
+    new | run | fork | resume)
+      if [ -n "$thread_id" ]; then
+        if [ "$sub" = "run" ] && [ "$has_keep" -eq 1 ]; then
+          echo "Blocked by boat-guard: \`boat run --keep\` leaves an unlabeled sandbox alive; use \`fbox new\` or \`boat new\` and delete it when done." >&2
+          exit 2
+        fi
+        if [ "$bad_thread_label" -eq 1 ]; then
+          echo "Blocked by boat-guard: do not override --label thread inside a T3 thread (must equal $thread_id)." >&2
+          exit 2
+        fi
+        if { [ "$sub" = "new" ] || [ "$sub" = "fork" ]; } && [ "$has_label_thread" -eq 0 ] && [ "$label_count" -ge 20 ]; then
+          echo "Blocked by boat-guard: too many --label flags (max 19 custom labels so the thread label fits)." >&2
+          exit 2
+        fi
+      fi ;;
+  esac
 fi
 
-run_boat "$@"
+EXTRA_LABELS=()
+if [ "$has_help" -eq 0 ] && { [ "$sub" = "new" ] || [ "$sub" = "fork" ]; }; then
+  project=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+  project=${project%/.git}
+  project_val=$(sanitize_label "${project##*/}")
+  host_val=$(sanitize_label "$(hostname -s 2>/dev/null || true)")
+  if [ -n "$thread_id" ] && [ "$has_label_thread" -eq 0 ] && [ "$label_count" -lt 20 ]; then
+    EXTRA_LABELS+=(--label "thread=$thread_id")
+    label_count=$((label_count + 1))
+  fi
+  if [ -n "$project_val" ] && [ "$has_label_project" -eq 0 ] && [ "$label_count" -lt 20 ]; then
+    EXTRA_LABELS+=(--label "project=$project_val")
+    label_count=$((label_count + 1))
+  fi
+  if [ -n "$host_val" ] && [ "$has_label_host" -eq 0 ] && [ "$label_count" -lt 20 ]; then
+    EXTRA_LABELS+=(--label "host=$host_val")
+    label_count=$((label_count + 1))
+  fi
+fi
+
+FINAL_ARGS=()
+if [ "${#EXTRA_LABELS[@]}" -gt 0 ]; then
+  FINAL_ARGS=("${@:1:$sub_at}" "${EXTRA_LABELS[@]}" "${@:$((sub_at + 1))}")
+else
+  FINAL_ARGS=("$@")
+fi
+
+if [ "$has_help" -eq 0 ] && [ -n "$thread_id" ]; then
+  case $sub in
+    new | fork | resume | run)
+      exec python3 -I -c '
+import fcntl, json, os, pathlib, signal, subprocess, sys, time
+
+real_boat, tid, sub, req_s, cap_s, resume_target, gcount_s = sys.argv[1:8]
+req = int(req_s)
+cap = int(cap_s)
+gcount = int(gcount_s)
+global_opts = sys.argv[8 : 8 + gcount]
+final_args = sys.argv[8 + gcount :]
+
+lock_root = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or (pathlib.Path.home() / ".cache")) / "boat-guard"
+lock_root.mkdir(parents=True, exist_ok=True)
+try:
+    os.chmod(lock_root, 0o700)
+except OSError:
+    pass
+
+lock_path = lock_root / f"lock-{tid}"
+lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+deadline = time.monotonic() + 120.0
+while True:
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        break
+    except BlockingIOError:
+        if time.monotonic() >= deadline:
+            print("Blocked by boat-guard: timed out waiting for per-thread Boat.dev creation lock.", file=sys.stderr)
+            sys.exit(2)
+        time.sleep(0.05)
+
+def live_run_slots():
+    slots = []
+    prefix = f"run-{tid}-"
+    for p in lock_root.glob(f"{prefix}*.pid"):
+        try:
+            pid = int(p.stem[len(prefix):])
+            os.kill(pid, 0)
+            slots.append(f"run:{pid}")
+        except (ValueError, ProcessLookupError):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+        except PermissionError:
+            slots.append(p.name)
+    return slots
+
+list_cmd = [real_boat, *global_opts, "list", "--no-update", "--filter", "rp", "--label", f"thread={tid}", "--json"]
+res = subprocess.run(list_cmd, capture_output=True, text=True)
+if res.returncode != 0 or not res.stdout.strip():
+    detail = (res.stderr.strip().splitlines() or [""])[0][:160]
+    suffix = f" ({detail})" if detail else ""
+    print(f"Blocked by boat-guard: failed to query live Boat.dev sandboxes for max-{cap}-per-thread check{suffix}.", file=sys.stderr)
+    sys.exit(2)
+
+try:
+    data = json.loads(res.stdout)
+except Exception:
+    print(f"Blocked by boat-guard: invalid JSON from boat list while checking max-{cap}-per-thread limit.", file=sys.stderr)
+    sys.exit(2)
+
+if not isinstance(data, dict) or "sandboxes" not in data:
+    print(f"Blocked by boat-guard: unexpected boat list response while checking max-{cap}-per-thread limit.", file=sys.stderr)
+    sys.exit(2)
+
+sbs = data["sandboxes"]
+if sbs is None:
+    sbs = []
+if not isinstance(sbs, list):
+    print(f"Blocked by boat-guard: unexpected boat list response while checking max-{cap}-per-thread limit.", file=sys.stderr)
+    sys.exit(2)
+
+active = []
+for s in sbs:
+    if not isinstance(s, dict) or s.get("state") == "stopped":
+        continue
+    if (s.get("labels") or {}).get("thread") == tid:
+        active.append(s.get("id") or "unknown")
+
+runs = live_run_slots()
+needed = 0 if (sub == "resume" and resume_target and resume_target in active) else (1 if sub == "resume" else req)
+total_active = active + runs
+if len(total_active) + needed > cap:
+    ids = ", ".join(total_active)
+    print(
+        f"Blocked by boat-guard: thread already has {len(total_active)}/{cap} running Boat.dev sandbox(es) ({ids}) "
+        f"and requested {needed}. Shut down and delete a finished sandbox (`boat delete <id> --yes`, confirmed via `boat list --all`) "
+        f"before starting another, or use local `fbox`.",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
+run_slot_file = None
+if sub == "run":
+    run_slot_file = lock_root / f"run-{tid}-{os.getpid()}.pid"
+    run_slot_file.write_text(f"{os.getpid()}\n")
+    os.close(lock_fd)
+    lock_fd = -1
+
+child = None
+def _forward(signum, _frame):
+    if child is not None and child.poll() is None:
+        try:
+            child.send_signal(signum)
+        except OSError:
+            pass
+    if run_slot_file is not None:
+        try:
+            run_slot_file.unlink()
+        except OSError:
+            pass
+    sys.exit(128 + signum)
+
+signal.signal(signal.SIGTERM, _forward)
+signal.signal(signal.SIGINT, _forward)
+
+try:
+    child = subprocess.Popen([real_boat, *final_args], close_fds=True)
+    rc = child.wait()
+finally:
+    if run_slot_file is not None:
+        try:
+            run_slot_file.unlink()
+        except OSError:
+            pass
+    if lock_fd >= 0:
+        os.close(lock_fd)
+sys.exit(rc)
+' "$REAL_BOAT" "$thread_id" "$sub" "$req_count" "$MAX_PER_THREAD" "$resume_target" "${#global_opts[@]}" ${global_opts[@]+"${global_opts[@]}"} "${FINAL_ARGS[@]}" ;;
+  esac
+fi
+
+exec "$REAL_BOAT" ${FINAL_ARGS[@]+"${FINAL_ARGS[@]}"}

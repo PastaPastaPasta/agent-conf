@@ -5,7 +5,9 @@ description: Choose between local compute, Boat.dev sandboxes, and DigitalOcean 
 
 # Cloud Compute (Local vs. Boat.dev vs. DigitalOcean)
 
-Be mindful and respectful of local resource limits. **Local compute comes first when the host has headroom** — overflow to cloud compute whenever the host is bottlenecked, or when the workload needs reproducible benchmark hardware or a bigger/isolated Linux VM.
+**Default to the minimal necessary compute.** Use `boat.dev` **only when blocked on local compute** (`fbox` local fleet first), use the smallest machine size that fits, keep **at most 2 concurrent `boat.dev` sandboxes per thread** (enforced by `boat-cli-guard`), and **confirm shutdown** (`boat delete` + `boat list --all`) as soon as each sandbox finishes.
+
+Do not spin up multi-box cloud fanouts for mutation testing ("deliberately broken variants"), redundant pre-push full-CI runs on every edit, or shard pools left idle waiting on another task. Run targeted tests locally or on 1–2 boxes and let CI run the full matrix.
 
 ## 1. Check local headroom first
 
@@ -43,7 +45,7 @@ Local fleet reference (always trust live metrics over this table):
 | --- | --- | --- |
 | **Local host** | Routine edits, fast incremental compiles, targeted tests/linters, macOS/Xcode/iOS Simulator, local GPU work — whenever headroom is healthy. | Heavy jobs when the host is already bottlenecked; reproducible wall-clock/disk benchmarks on noisy shared boxes. |
 | **Local fleet (`fbox` CLI)** | **Default for ALL overflow/burst compute (Linux, Windows, macOS):** routes automatically to the fastest local host with headroom (`strix` → `mac-studio` → `r730` → `ripper` WoL), borrows the host RAM CI isn't using, allows local `xlarge` (16 vCPU / 32 GB) for free, and **falls back to `boat.dev` (capped at `large`) automatically** only when every compatible local host is saturated. | Reproducible wall-clock/disk benchmarks (use a dedicated-CPU DO droplet). |
-| **Boat.dev (`boat` CLI direct)** | Automatic overflow behind `fbox` (or explicit `--cloud` when you specifically need off-LAN cloud isolation). Fast boot, cheap (`$0.018–$0.072/h`), auto-expiring `--ttl`. | **Never use `xlarge`** (`$0.20/h`, banned — `fbox` automatically caps Boat.dev fallback at `large`); never use `boat` directly before checking `fbox status` / trying `fbox`; macOS/Windows; reproducible benchmarks. |
+| **Boat.dev (`boat` CLI direct)** | Automatic overflow behind `fbox` **only when blocked on local compute** (or explicit `--cloud` when off-LAN isolation is strictly required). Fast boot, auto-expiring `--ttl`, **max 2 concurrent running sandboxes per thread**. | **Never exceed 2 concurrent Boat.dev sandboxes per thread** (`new`, `fork`, `run`, `resume`, and `fbox` fallback are all capped at 2 by `boat-cli-guard`); **never use `xlarge`** (`$0.20/h`, banned); never fan out parallel mutation tests or pre-push CI suites; never use `boat` directly before checking `fbox status` / trying `fbox`; macOS/Windows; reproducible benchmarks. |
 | **DigitalOcean droplet** (`doctl`) | **1. Reproducible benchmarks** (short-lived dedicated-CPU Premium NVMe droplets).<br>**2. Heavy Linux jobs exceeding local headroom and Boat's `large` (8 vCPU / 16 GB) ceiling.**<br>**3. Always-on / public services** (only with explicit user approval). | Routine burst builds/fuzzers that fit on `fbox` or Boat.dev. |
 
 ---
@@ -119,9 +121,10 @@ Billed per second while running. A stopped sandbox stops compute billing but kee
 | `large` | 8 | 16 GB | 111 GB | $0.072/h | **Maximum allowed size**; heavy C++/Rust builds / fuzzing / Docker |
 | `xlarge` | 16 | 32 GB | 251 GB | $0.20/h | **Never use (banned).** 2.78× the cost of `large`; use `large`, a local box with headroom, or a DO droplet instead |
 
-- **Never use `--type xlarge`.** Cap all Boat sandboxes at `--type large` (8 vCPU / 16 GB). Even though `boat limits --all` lists `xlarge` as available, never create or fork `xlarge` boxes — and when creating `--from <snapshot>`, always pass `--type large` (or smaller) explicitly so an older `xlarge` snapshot does not inherit `xlarge`.
-- Pick the smallest size that completes the workload cleanly without thrashing (`default` for Playwright/PR gates/light tests, `large` for heavy compiles/fuzzing).
-- Reuse a saved snapshot (`--from <name>`) rather than cold-rebuilding large C++/Rust trees across repeated runs or parallel lanes.
+- **Max 2 concurrent Boat.dev sandboxes per thread (hard limit).** `boat-cli-guard` enforces at most 2 running/pending Boat.dev sandboxes per T3 thread across `new`, `fork`, `run`, `resume`, `--from`, and `fbox` fallback, and blocks `--count > 2`. Shut down and confirm deletion of a finished box before creating another.
+- **Never use `--type xlarge`.** Cap all Boat sandboxes at `--type large` (8 vCPU / 16 GB). Even though `boat limits --all` lists `xlarge` as available, never create or fork `xlarge` boxes — and when creating `--from <snapshot>`, always pass `--type small|default|large` explicitly so an older `xlarge` snapshot does not inherit `xlarge`.
+- **Use the smallest size that fits:** start with `small` (light repros/scripts) or `default` (frontend, Playwright, lint, light builds); reserve `large` strictly for heavy Rust/C++ compiles or Docker stacks that genuinely need 8 vCPU / 16 GB.
+- Reuse a saved snapshot (`--from <name>`) rather than cold-rebuilding large C++/Rust trees across repeated runs.
 - Always pass explicit sandbox IDs (`bx_...`); do not rely on the `current` alias.
 
 ### One-shot self-cleaning job (preferred when no artifacts are needed back)
@@ -173,25 +176,27 @@ boat delete "$SANDBOX_ID" --yes
 for i in 1 2 3 4 5 6; do boat list --all --json | jq -e --arg id "$SANDBOX_ID" 'all(.sandboxes[]; .id != $id)' >/dev/null && break; sleep 10; done
 ```
 
-### Teardown rule
+### Teardown rule (mandatory confirmed shutdown)
 
-- Teardown is done only when `boat delete <id> --yes` succeeded **and** `boat list --all` no longer shows the ID (deletion is asynchronous, so allow up to a minute). Report it as done only after both.
-- **Auto-stop is not cleanup.** A stopped box (TTL fired, `boat stop`) keeps its disk and snapshot, and Boat's 14-day retention cannot be relied on to delete it (boxes have been seen lingering). Stopping is only for a box you will `boat resume` or `boat fork` soon.
+- **Shut down every sandbox the moment its work finishes** — never leave finished boxes running while waiting on another task, review, CI job, or block height, and never keep boxes alive with polling commands (`docker ps`, `test -f *.done`).
+- **Confirm shutdown before finishing or reporting ready:** teardown is complete only after `boat delete <id> --yes` succeeds **and** `boat list --all` confirms the sandbox ID is gone (deletion is asynchronous; allow up to a minute). Explicitly confirm in your reply/status that your sandboxes are shut down and deleted.
+- **Auto-stop is not cleanup.** A stopped box (TTL fired, `boat stop`) keeps its disk and snapshot, and Boat's 14-day retention cannot be relied on to delete it (boxes have been seen lingering). Stopping is only for a box you will `boat resume` soon.
 - Plain `boat list` shows running boxes only, so it hides stopped ones. Always verify with `boat list --all`.
 - `boat run` deletes its sandbox when the command exits, so it needs no teardown; prefer it whenever you don't need the box afterwards. With `--keep`, delete the box yourself once you have pulled files.
 - An idle box bills like a busy one. A job on agentbox stops boxes that show no command, SSH connection or CPU use for an hour. That includes a quiet devnet or soak test nobody polls. `boat resume` brings one back without its processes, until the reaper deletes it 48 h later. If a box must wait quietly, add it to agentbox's `~/.config/boat-reaper/allowlist`, or create it with `boat new --label keep=1` (idle stop only; forks don't inherit it).
-- `boat new` and `boat fork` label each box with its `project`, `thread` and `host` automatically, for cost per thread (`GET /usage?groupBy=label:thread`). `boat run` can't carry labels.
+- `boat new` and `boat fork` label each box with its `thread`, `project`, and `host` automatically, for per-thread concurrency enforcement and cost attribution (`GET /usage?groupBy=label:thread`). `boat run` can't carry labels.
 - To keep an environment past the job, save a named snapshot (`boat snapshot <id> <name>`), then delete the box. A named snapshot survives `boat delete`.
 - A periodic reaper deletes boxes stopped for over 48 hours unless they are allowlisted. It is a backstop, not your teardown.
 
-### Parallel fan-out
+### Bounded reuse (max 2 Boat.dev boxes per thread)
 
-Build once, save a snapshot (10 snapshots included per $20 plan; extras $0.056/day), fan out within `boat limits --all`, then delete workers and temporary snapshots (`boat snapshot rm <name>`):
+Prefer **1 box** (or at most **2 concurrent Boat.dev boxes** per thread) and run independent shards sequentially or via CI rather than fanning out. Build once, save a snapshot (10 snapshots included per $20 plan; extras $0.056/day), reuse at most 2 workers, and delete both workers and temporary snapshots (`boat snapshot rm <name>`) as soon as each finishes:
 
 ```bash
 boat stop "$SANDBOX_ID"
 boat snapshot "$SANDBOX_ID" work-base
-boat new --from work-base --type large --ttl 3600 --no-env --count 4 --json
+boat delete "$SANDBOX_ID" --yes
+boat new --from work-base --type default --ttl 3600 --no-env --count 2 --json
 ```
 
 ### Boat auth & security

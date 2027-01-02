@@ -11,7 +11,7 @@
 
 - For code and build changes, build and run the relevant fast tests and linters locally; follow the repo's `AGENTS.md` / `CLAUDE.md`.
 - After non-trivial changes run `code-review-validator`; after significant new code run `code-simplifier`. Avoid code comments.
-- Before CPU-, memory- or disk-heavy work, check host headroom. `cloud-compute` has the thresholds and the alternatives.
+- Default to the minimal necessary compute; before CPU-, memory- or disk-heavy work, check host headroom (`cloud-compute`). Use `boat.dev` only when blocked on local compute (`fbox` first), keep at most 2 concurrent `boat.dev` sandboxes per thread, avoid multi-box mutation-test or pre-push CI fanouts, and confirm shutdown (`boat delete` + `boat list --all`) as soon as a sandbox finishes.
 - Apply host-level config, model, tool and agent/T3 changes to every applicable machine unless I scope them to one (`fleet`).
 - When you deploy, move, re-plumb or retire anything that runs Dash Core or Platform, or uses a Dash SDK, RPC or P2P, update its registry entry in the same task (`fleet`). Routine version bumps need no edit.
 - If a wrong skill step, failed tool or bad guard forced a workaround, say so in your final reply; a guard whose own advice worked doesn't count. On unattended runs (full send, scheduled, bot-spawned) also file it on `PastaPastaPasta/agent-conf-private` as `friction: <what>`, with the host (that repo is private), task, failure and workaround but no secrets; if an open issue covers it, comment only with something new. Skip filing if `gh` can't reach the repo. Subagents tell their caller instead. Blockers come to me or the spawning bot.
