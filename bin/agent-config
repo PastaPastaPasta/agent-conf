@@ -20,6 +20,7 @@ Places on each machine:
 Anything this replaces or removes in the home folder goes to ~/.local/share/agent-config/backup/<time>/ first.
 """
 import argparse, fcntl, hashlib, json, os, re, shutil, subprocess, sys, time, traceback
+from collections import Counter
 from pathlib import Path
 
 HOME = Path(os.environ.get("AGENT_CONFIG_HOME") or Path.home())
@@ -376,33 +377,52 @@ def inside(path, root):
 ENTRY = re.compile(r"\]\(([^)]+)\)")
 
 
-def index_entries(data):
-    """MEMORY.md as [(key, line)]: an entry's key is its link target; other lines key on themselves."""
+def index_entries(data, repeated=()):
+    """MEMORY.md as [(key, line)]: an entry's key is its link target, plus its text if the target is in repeated
+    (linked by several entries); other lines key on themselves."""
     out = []
     for line in (data.decode(errors="replace").splitlines() if data else []):
         m = ENTRY.search(line)
-        out.append((m.group(1) if m else "\0" + line, line))
+        target = m.group(1) if m else ""
+        out.append((target if m and target not in repeated else f"{target}\0{line}", line))
     return out
 
 
-def merge_index(b, l, r, blocked=()):
+def merge_index(b, l, r, blocked=(), gone=(), kept_by=None):
     """Three-way merge of MEMORY.md by link target, so an entry edited on two machines stays one entry
-    in its place. Both changed: the repo's line wins. Entries for notes kept back as secrets are dropped."""
-    B, L, R = (dict(index_entries(x)) for x in (b, l, r))
-    order = [k for k, _ in index_entries(l)] + [k for k, _ in index_entries(r) if k not in L]
+    in its place. Both changed: the repo's line wins, and a changed line wins over a deletion.
+    Entries for notes kept back as secrets (blocked) and for deleted notes (gone) are dropped. A note that only one
+    side deleted but that stays ({link target: "l" or "r"} in kept_by) keeps the entry of the side that has it."""
+    repeated = {k for x in (b, l, r) for k, n in Counter(k for k, _ in index_entries(x)).items() if n > 1}
+    B, L, R = (dict(index_entries(x, repeated)) for x in (b, l, r))
+    first, second = (r, l) if l == b else (l, r)  # the order of the side that changed
+    order = [k for k, _ in index_entries(first, repeated)]
+    order += [k for k, _ in index_entries(second, repeated) if k not in set(order)]
     out = []
     for k in order:
         bl, ll, rl = B.get(k), L.get(k), R.get(k)
-        line = ll if ll == rl else rl if ll == bl else ll if rl == bl else rl
-        if line is not None and k not in blocked:
+        target = k.partition("\0")[0]
+        side = target and (kept_by or {}).get(target)
+        if side:
+            line = ll if side == "l" else rl
+        else:
+            line = ll if ll == rl else rl if ll == bl else ll if rl == bl or rl is None else rl
+        links = ENTRY.findall(line or "")
+        if line is not None and target not in blocked and not (links and all(x in gone for x in links)):
             out.append(line)
     return ("\n".join(out).strip() + "\n").encode()
 
 
 class MemorySync:
+    """One attempt to merge memory. run() only changes MEMORY_LIVE, report() parks conflicts before the push, and
+    finish() writes the local folders once it is through. An attempt that loses a push race must leave no trace
+    (withdraw()): the next one compares the local folders with memory-base again, and would take another
+    machine's changes written there for edits made on this one."""
+
     def __init__(self, host, state, problems):
-        self.host, self.state, self.problems = host, state, problems
+        self.host, self.state, self.all_problems = host, state, problems
         self.conflicts = state.setdefault("conflicts", [])
+        self.problems, self.new_conflicts, self.local_writes = [], [], []
 
     def remote_time(self, rel):
         out = git("log", "-1", "--format=%ct", "--", f"memory/{rel}", repo=MEMORY_LIVE, check=False).stdout.strip()
@@ -427,9 +447,9 @@ class MemorySync:
         note, digest = f"{slot}/{rel}", sha(loser)
         if not any(c["note"] == note and c.get("sha") == digest for c in self.conflicts):  # park each loser once
             parked = DATA / "memory-conflicts" / STAMP / slot / rel
-            write_atomic(parked, loser)
             kept = "this machine" if local_newer else "the repo"
-            self.conflicts.append({"at": time.time(), "note": note, "sha": digest, "kept": kept, "other_copy": str(parked)})
+            self.new_conflicts.append((parked, loser, {"at": time.time(), "note": note, "sha": digest, "kept": kept,
+                                                       "other_copy": str(parked)}))
             self.problems.append(f"memory {note} changed on two machines; kept {kept}'s version, the other is at {parked}")
         return l if local_newer else r
 
@@ -445,10 +465,12 @@ class MemorySync:
             if L is None:  # no local folder: this machine has nothing to say about the slot, so just pull
                 for rel, data in R.items():
                     if not local_dir.is_symlink():
-                        self.write(local_dir / rel, None, data, local=True)
+                        self.local_writes.append((f"{slot}/{rel}", local_dir / rel, None, data, None))
                 continue
+            names = sorted(set(B) | set(L) | set(R))
+            indexes = [rel for rel in names if rel.endswith("MEMORY.md")]
             merged = {rel: self.merge_file(slot, rel, B.get(rel), L.get(rel), R.get(rel), local_dir)
-                      for rel in sorted(set(B) | set(L) | set(R))}
+                      for rel in names if rel not in indexes}
             # A side that suddenly lost much of a folder probably didn't mean it: don't spread the deletion.
             for side, names, src in (("this machine", R, R), ("the repo", L, L)):
                 gone = [rel for rel, data in merged.items() if data is None and rel in names and rel != "MEMORY.md"]
@@ -457,6 +479,17 @@ class MemorySync:
                                          f"kept them instead (delete them in the repo by hand if that was meant)")
                     for rel in gone:
                         merged[rel] = src[rel]
+            gone = {rel for rel, data in merged.items() if data is None}
+            kept_by = {rel: "l" if rel in L else "r" for rel in B if merged.get(rel) is not None and (rel in L) != (rel in R)}
+            for rel in indexes:
+                b, l, r = B.get(rel), L.get(rel), R.get(rel)
+                from_index = lambda note: os.path.relpath(note, os.path.dirname(rel) or ".")
+                here_gone, here_kept = {from_index(n) for n in gone}, {from_index(n): s for n, s in kept_by.items()}
+                linked = {x for data in (b, l, r) if data for x in ENTRY.findall(data.decode(errors="replace"))}
+                if None not in (b, l, r) and linked & (here_gone | set(here_kept)):
+                    merged[rel] = merge_index(b, l, r, gone=here_gone, kept_by=here_kept)
+                else:
+                    merged[rel] = self.merge_file(slot, rel, b, l, r, local_dir)
             blocked = {rel for rel, data in merged.items() if data is not None and data != R.get(rel)
                        and SECRET.search(data.decode(errors="replace"))}
             for rel in sorted(blocked):
@@ -467,8 +500,46 @@ class MemorySync:
                     to_repo = merge_index(None, to_repo, None, blocked={b for b in blocked})
                 changed |= self.write(repo_dir / rel, R.get(rel), to_repo)
                 if not local_dir.is_symlink():  # someone else's arrangement; don't write through it
-                    self.write(local_dir / rel, L.get(rel), data, local=True)
+                    old = L.get(rel)
+                    base = old
+                    if rel in blocked:
+                        base = B.get(rel)  # nothing of it was pushed
+                    elif rel in indexes and old and blocked:
+                        base = merge_index(None, old, None, blocked=blocked)
+                    self.local_writes.append((f"{slot}/{rel}", local_dir / rel, old, data, base))
         return changed
+
+    def report(self):
+        """Before the push: once it is through, the losing side of a conflict is only in git's history."""
+        for parked, loser, conflict in self.new_conflicts:
+            write_atomic(parked, loser)
+            self.conflicts.append(conflict)
+        self.all_problems += self.problems
+
+    def withdraw(self):
+        """Undo report() after a lost race; the next attempt reports again what still holds."""
+        for parked, _, conflict in self.new_conflicts:
+            parked.unlink(missing_ok=True)
+            self.conflicts.remove(conflict)
+        for problem in self.problems:
+            self.all_problems.remove(problem)
+
+    def finish(self, mem_url):
+        """Write the merged notes to the local folders and make the pushed result the new base. What was not
+        written here keeps the version that went into the merge as its base, so the next sync merges it right."""
+        skipped = {}
+        for rel, path, old, new, base in self.local_writes:
+            if old == new:
+                continue
+            try:
+                if (path.read_bytes() if path.exists() else None) != old:
+                    skipped[rel] = base  # an agent wrote it while we were merging
+                else:
+                    self.write(path, old, new, local=True)
+            except OSError as e:
+                skipped[rel] = base
+                self.all_problems.append(f"memory {rel} could not be updated on this machine: {e}")
+        save_base(self.state, mem_url, skipped)
 
     def write(self, path, old, new, local=False):
         if old == new:
@@ -476,8 +547,6 @@ class MemorySync:
         if not local and not inside(path.parent, MEMORY_ROOT):
             self.problems.append(f"{path} leads outside the memory repo's memory/; not written")
             return False
-        if local and path.exists() and path.read_bytes() != old:
-            return False  # an agent wrote it while we were merging; next sync picks it up
         if local and path.exists():
             dest = DATA / "backup" / STAMP / path.relative_to(HOME)  # keep what we overwrite or delete
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -490,13 +559,19 @@ class MemorySync:
         return True
 
 
-def save_base(state, mem_url):
-    """After a successful push (or nothing to push), the memory repo's memory/ is the new common ancestor."""
+def save_base(state, mem_url, skipped):
+    """After a successful push (or nothing to push), the memory repo's memory/ is the new common ancestor,
+    except for the files in skipped ({relative path: their base, bytes or None})."""
     tmp, old = DATA / f"memory-base.new.{os.getpid()}", DATA / f"memory-base.old.{os.getpid()}"
     if MEMORY_ROOT.is_dir():
         shutil.copytree(MEMORY_ROOT, tmp, symlinks=True)
     else:
         tmp.mkdir(parents=True)
+    for rel, data in skipped.items():
+        if data is not None:
+            write_atomic(tmp / rel, data)
+        elif (tmp / rel).exists():
+            (tmp / rel).unlink()
     if BASE.exists():
         os.replace(BASE, old)
     os.replace(tmp, BASE)
@@ -544,11 +619,14 @@ def sync_memory(host, state, problems):
             shutil.rmtree(BASE, ignore_errors=True)
     try:
         for _ in range(3):
-            if not MemorySync(host, state, problems).run():
-                return save_base(state, mem_url)
+            attempt = MemorySync(host, state, problems)
+            changed = attempt.run()
+            attempt.report()
+            if not changed:
+                return attempt.finish(mem_url)
             git("add", "--", "memory", repo=MEMORY_LIVE)
             if not git("diff", "--cached", "--quiet", repo=MEMORY_LIVE, check=False).returncode:
-                return save_base(state, mem_url)
+                return attempt.finish(mem_url)
             git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", f"chore(memory): sync from {host}",
                 repo=MEMORY_LIVE)
             ours = git("rev-parse", "HEAD", repo=MEMORY_LIVE).stdout.strip()
@@ -558,9 +636,10 @@ def sync_memory(host, state, problems):
                 if git("merge-base", "--is-ancestor", ours, "origin/main", repo=MEMORY_LIVE, check=False).returncode:
                     raise RuntimeError(f"memory commit {ours[:10]} is not on origin/main after a successful push; "
                                        f"something moved the memory copy during sync")
-                return save_base(state, mem_url)
+                return attempt.finish(mem_url)
             if not re.search(r"fetch first|non-fast-forward|rejected", push.stderr):
                 raise RuntimeError(f"memory push failed: {push.stderr.strip()[-400:]}")
+            attempt.withdraw()
             git("fetch", "-q", "origin", "main", repo=MEMORY_LIVE)  # someone pushed first: merge again on top of theirs
             reset_memory_repo()
         problems.append("memory push lost three races with other machines in a row; will retry next sync")

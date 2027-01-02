@@ -102,9 +102,9 @@ def machine(name, host):
     return home
 
 
-def ac(home, *args):
+def ac(home, *args, **env):
     p = subprocess.run([sys.executable, str(SRC / "bin/agent-config"), *args],
-                       env={**ENV, "AGENT_CONFIG_HOME": str(home)}, capture_output=True, text=True)
+                       env={**ENV, "AGENT_CONFIG_HOME": str(home), **env}, capture_output=True, text=True)
     return p.returncode, p.stdout + p.stderr
 
 
@@ -290,6 +290,229 @@ ac(A, "sync"); ac(B, "sync"); ac(A, "sync")
 for h in (A, B):
     i = (mem(h) / "MEMORY.md").read_text()
     check("b2.md" in i and "old.md" not in i and not (mem(h) / "old.md").exists(), f"index edits merged on {h.name}", i)
+
+# --- an index line edited here and deleted there stays, as its note does --------------------------------------
+race = mem(A, "race")
+race.mkdir(parents=True)
+race_notes = {"note.md": "v0\n", "extra.md": None, "restored.md": "v0\n", "mine.md": "v0\n", "edited.md": "v0\n"}
+for n, text in race_notes.items():
+    if text:
+        (race / n).write_text(text)
+(race / "MEMORY.md").write_text("".join(f"- [{n}]({n}) — v0\n" for n, text in race_notes.items() if text))
+ac(A, "sync")
+
+
+def race_commit(msg, **files):
+    def write(w):
+        d = w / "memory/workspace-race"
+        for n, text in files.items():
+            (d / f"{n}.md").unlink(missing_ok=True) if text is None else (d / f"{n}.md").write_text(text)
+    push_mem(mem_origin, msg, write)
+
+
+race_commit("drop", edited=None, MEMORY=(race / "MEMORY.md").read_text().replace("- [edited.md](edited.md) — v0\n", ""))
+(race / "edited.md").write_text("v1\n")
+(race / "MEMORY.md").write_text((race / "MEMORY.md").read_text().replace("(edited.md) — v0", "(edited.md) — v1"))
+ac(A, "sync")
+check(origin_file("memory/workspace-race/edited.md") == "v1\n" and "(edited.md) — v1" in origin_file("memory/workspace-race/MEMORY.md")
+      and "(edited.md) — v1" in (race / "MEMORY.md").read_text(), "an edited entry survives its deletion elsewhere, like its note")
+
+# --- a lost push race leaves no trace: the retry doesn't take the other machine's changes for local ones --------
+race_commit("first", note="v1\n", extra="e1\n", restored=None)
+second = Path(tempfile.mkdtemp(dir=T))
+sh("git", "clone", "-q", str(mem_origin), str(second))
+(second / "memory/workspace-race/note.md").write_text("v2\n")
+(second / "memory/workspace-race/extra.md").unlink()
+(second / "memory/workspace-race/restored.md").write_text("v0\n")
+sh("git", "add", "-A", cwd=second); sh("git", "commit", "-qm", "second", cwd=second)
+shim = T / "shim"
+shim.mkdir()
+(shim / "git").write_text(f"""#!/bin/sh
+case " $* " in *" push "*HEAD:main*) if mkdir "{T}/raced" 2>/dev/null; then
+  "{shutil.which("git")}" -C "{second}" push -q origin main
+  test -e "{T}/agent-writes" && sh "{T}/agent-writes"
+fi ;; esac
+case " $* " in *" fetch "*) if test -e "{T}/raced" -a -e "{T}/fail-fetch"; then rm "{T}/fail-fetch"; exit 1; fi ;; esac
+exec "{shutil.which("git")}" "$@"
+""")
+(shim / "git").chmod(0o755)
+(race / "local.md").write_text("only here\n")
+rc, out = ac(A, "sync", PATH=f"{shim}:{ENV['PATH']}")
+want = {"note.md": "v2\n", "extra.md": None, "restored.md": "v0\n", "local.md": "only here\n"}
+got = {n: origin_file(f"memory/workspace-race/{n}") for n in want}
+here = {n: (race / n).read_text() if (race / n).exists() else None for n in want}
+check((T / "raced").exists() and got == want, "the repo keeps the newer changes that won the race", f"{got}\n{out}")
+check(here == want, "the local folder gets them too", str(here))
+check(rc == 0 and "changed on two machines" not in out, "a lost race is not reported as a conflict", out)
+
+# --- a note written while its newer version is being merged becomes a conflict, not a silent revert -------------
+race_commit("theirs", mine="theirs\n")
+shutil.rmtree(T / "raced")
+(T / "agent-writes").write_text(f"echo written during the sync > '{race}/mine.md'\n")
+(race / "local.md").write_text("changed\n")
+sh("git", "pull", "-q", cwd=second)
+rc, out = ac(A, "sync", PATH=f"{shim}:{ENV['PATH']}")
+check((race / "mine.md").read_text() == "written during the sync\n", "a note written during the sync is left alone")
+rc, out = ac(A, "sync")
+check("workspace-race/mine.md changed on two machines" in out, "the next sync reports it as changed on two machines", out)
+
+# --- an index written during the sync is merged from the version that went into it, so no edit is undone --------
+index = race / "MEMORY.md"
+before = index.read_text()
+race_commit("their line", MEMORY=before.replace("(restored.md) — v0", "(restored.md) — theirs"))
+index.write_text(before.replace("(note.md) — v0", "(note.md) — first edit") + "- [short.md](short.md) — short-lived\n")
+(race / "short.md").write_text("short-lived\n")
+shutil.rmtree(T / "raced")
+(T / "later-index").write_text(before.replace("(note.md) — v0", "(note.md) — second edit"))
+(T / "agent-writes").write_text(f"cp '{T}/later-index' '{index}'; rm '{race}/short.md'\n")
+ac(A, "sync", PATH=f"{shim}:{ENV['PATH']}")
+rc, out = ac(A, "sync")
+i = index.read_text()
+check("second edit" in i and "— theirs" in i and "short.md" not in i and i == origin_file("memory/workspace-race/MEMORY.md")
+      and origin_file("memory/workspace-race/short.md") is None, "both machines' index edits survive, the undone one stays undone", i)
+
+# --- a failure right after the push still leaves the losing side of a conflict parked --------------------------
+(T / "agent-writes").unlink()
+race_commit("their note", note="theirs\n")
+(race / "note.md").write_text("ours\n")
+os.utime(race / "note.md", (future, future))
+shutil.rmtree(T / "raced")
+(T / "fail-fetch").touch()
+rc, out = ac(A, "sync", PATH=f"{shim}:{ENV['PATH']}")
+lost = [c for c in json.loads(ac(A, "status")[1])["memory_conflicts_last_7_days"] if c["note"] == "workspace-race/note.md"]
+check(origin_file("memory/workspace-race/note.md") == "ours\n" and lost and Path(lost[-1]["other_copy"]).read_text() == "theirs\n",
+      "the other version is parked even if the sync fails after the push", out)
+ac(A, "sync")
+
+# --- a folder that can't be written is reported, and doesn't revive notes deleted elsewhere --------------------
+(race / "sub").mkdir()
+(race / "sub/s.md").write_text("v0\n")
+ac(A, "sync")
+push_mem(mem_origin, "new and changed", lambda w: ((w / "memory/workspace-race/fresh.md").write_text("fresh\n"),
+                                                  (w / "memory/workspace-race/sub/s.md").write_text("v1\n")))
+(race / "sub").chmod(0o500)
+rc, out = ac(A, "sync")
+check(os.geteuid() == 0 or (rc == 1 and "workspace-race/sub/s.md could not be updated" in out), "an unwritable note is reported", out)
+race_commit("drop fresh", fresh=None)
+rc, out = ac(A, "sync")
+(race / "sub").chmod(0o700)
+ac(A, "sync")
+check(origin_file("memory/workspace-race/fresh.md") is None and not (race / "fresh.md").exists()
+      and (race / "sub/s.md").read_text() == "v1\n", "nothing deleted elsewhere comes back, and the note is updated later", out)
+
+# --- index lines follow their notes when one side deletes and the other edits ----------------------------------
+for n in ("stays", "goes"):
+    (race / f"{n}.md").write_text("v0\n")
+    index.write_text(index.read_text() + f"- [{n}.md]({n}.md) — v0\n")
+ac(A, "sync")
+i = index.read_text()
+race_commit("drop both", stays=None, goes=None, MEMORY="".join(x + "\n" for x in i.splitlines() if "stays.md" not in x and "goes.md" not in x))
+(race / "stays.md").write_text("edited here\n")
+index.write_text(i.replace("(goes.md) — v0", "(goes.md) — reworded here"))
+ac(A, "sync")
+i = index.read_text()
+check("stays.md" in i and (race / "stays.md").exists() and "goes.md" not in i and not (race / "goes.md").exists(),
+      "an edited note keeps its index line, a deleted note loses its line", i)
+
+
+def both(*names):
+    """Put notes with an index line on both sides and return the index."""
+    for n in names:
+        (race / f"{n}.md").parent.mkdir(exist_ok=True)
+        (race / f"{n}.md").write_text("v0\n")
+        index.write_text(index.read_text() + f"- [{n}]({n}.md) — v0\n")
+    ac(A, "sync")
+    return index.read_text()
+
+
+def without(text, *names):
+    return "".join(x + "\n" for x in text.splitlines() if not any(f"({n}.md)" in x for n in names))
+
+
+i = both("body")
+race_commit("drop with its line", body=None, MEMORY=without(i, "body"))
+(race / "body.md").write_text("only the note edited\n")
+ac(A, "sync")
+check("(body.md)" in index.read_text() and "(body.md)" in origin_file("memory/workspace-race/MEMORY.md"),
+      "a note edited here and deleted there keeps its line, though only one index changed", index.read_text())
+
+i = both("moved")
+race_commit("drop, keep the line, add one", moved=None, MEMORY=i + "- [elsewhere](https://example.com) — added\n")
+(race / "moved.md").write_text("edited and archived\n")
+(race / "archive.md").write_text("- [moved](moved.md) — v0\n")
+index.write_text(without(i, "moved"))
+ac(A, "sync")
+check("(moved.md)" not in index.read_text() and "example.com" in index.read_text() and (race / "moved.md").exists(),
+      "a line moved to an archive note doesn't come back", index.read_text())
+
+i = both("plain")
+(race / "archive").mkdir()
+(race / "archive/MEMORY.md").write_text("- [other](other.md) — v0\n- [last](last.md) — v0\n")
+ac(A, "sync")
+(race / "plain.md").rename(race / "archive/plain.md")
+index.write_text(without(i, "plain"))
+(race / "archive/MEMORY.md").write_text("- [other](other.md) — v0\n- [last](last.md) — v0\n- [plain](plain.md) — v0\n")
+push_mem(mem_origin, "reword", lambda w: (w / "memory/workspace-race/archive/MEMORY.md").write_text(
+    "- [other](other.md) — reworded\n- [last](last.md) — v0\n"))
+ac(A, "sync")
+i = (race / "archive/MEMORY.md").read_text()
+check("(plain.md)" in i and "reworded" in i and "(plain.md)" not in index.read_text(),
+      "a note moved to a subfolder is indexed there", i)
+
+i = both("one", "two")
+index.write_text(i + "- [one](one.md) — second entry\n- [one](one.md) and [two](two.md) — shared line\n")
+ac(A, "sync")
+(race / "one.md").unlink()
+ac(A, "sync")
+i = index.read_text()
+check("second entry" not in i and "shared line" in i and i.count("(two.md)") == 2,
+      "a deleted note's lines go, a line that also links a living note stays", i)
+
+# An index nobody touched here follows the other side's layout, also when notes were deleted with it.
+i = both("away", "stay")
+theirs = "## Active\n- [stay](stay.md) — v0\n  status: done\n- [new](new.md) — v0\n  status: done\n## Old\n" + without(i, "away", "stay")
+race_commit("regroup", away=None, new="v0\n", MEMORY=theirs)
+(race / "local.md").write_text("something to push\n")
+ac(A, "sync")
+check(index.read_text() == theirs and origin_file("memory/workspace-race/MEMORY.md") == theirs,
+      "another machine's regrouping with a deletion is taken over as it is", index.read_text())
+
+i = both("twice")
+index.write_text(i + "- [twice](twice.md) — second\n")
+ac(A, "sync")
+i = index.read_text()
+race_commit("drop the first", MEMORY=i.replace("- [twice](twice.md) — v0\n", ""))
+index.write_text(i.replace("(twice.md) — v0", "(twice.md) — reworded"))
+ac(A, "sync")
+check("(twice.md) — reworded" in index.read_text() and "(twice.md) — second" in index.read_text(),
+      "a second entry of the same note is not lost", index.read_text())
+
+small = mem(A, "small")
+small.mkdir(parents=True)
+for k in range(6):
+    (small / f"m{k}.md").write_text("v0\n")
+(small / "MEMORY.md").write_text("".join(f"- [m{k}](m{k}.md) — v0\n" for k in range(6)))
+ac(A, "sync")
+for k in range(5):
+    (small / f"m{k}.md").unlink()
+(small / "MEMORY.md").write_text("- [m5](m5.md) — v0\n")
+rc, out = ac(A, "sync")
+check("kept them instead" in out and (small / "m0.md").exists() and (small / "MEMORY.md").read_text().count("](m") == 6,
+      "notes restored after a mass deletion get their index lines back", (small / "MEMORY.md").read_text())
+
+# --- an index kept back because of a secret keeps its base when an agent writes it during the sync -------------
+i = index.read_text()
+race_commit("their index", MEMORY=i + "- [theirs](https://example.com/theirs) — new\n", note="again\n")
+index.write_text(i + "local only text\ntoken ghp_" + "a" * 36 + "\n")
+(T / "agent-writes").write_text(f"echo 'appended during the sync' >> '{index}'\n")
+(race / "local.md").write_text("changed once more\n")
+shutil.rmtree(T / "raced")
+ac(A, "sync", PATH=f"{shim}:{ENV['PATH']}")
+ac(A, "sync")
+i = index.read_text()
+check("local only text" in i and "appended during the sync" in i and "/theirs" in i, "no local line is lost from a blocked index", i)
+index.write_text(re.sub(r"token ghp_a+\n", "", i))
+ac(A, "sync")
 
 # --- a mass deletion is not propagated; a secret is not exported; neither blocks syncing ---------------------
 for n in ("note-a", "note-b", "n1", "n2", "n3", "n4", "b2"):
