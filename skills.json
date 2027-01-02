@@ -41,5 +41,6 @@
  "security-report-investigator": {},
  "sol-loop": {},
  "takeover": {},
- "ui-design": {}
+ "ui-design": {},
+ "paper-fetch": {}
 }
